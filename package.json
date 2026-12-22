@@ -1,0 +1,16 @@
+{
+  "name": "bandoche",
+  "private": true,
+  "version": "1.0.0",
+  "engines": {"node": "24.x"},
+  "scripts": {
+    "build": "node tools/build.js",
+    "test": "node --test test/*.test.js",
+    "db:sync": "node tools/sync.js",
+    "db:watch": "node tools/sync.js --watch",
+    "db:stop": "node tools/sync.js --stop"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}

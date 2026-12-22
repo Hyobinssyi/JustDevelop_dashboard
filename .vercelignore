@@ -1,0 +1,8 @@
+.env
+.env.*
+.bandoche/
+.git/
+node_modules/
+*.log
+*.pem
+*.key
