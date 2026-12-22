@@ -1,0 +1,135 @@
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { parseEnv } = require("node:util");
+const { execFileSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
+const { openDatabase, prepare, readSamples } = require("../lib/database");
+
+process.chdir(path.resolve(__dirname, ".."));
+const watch = process.argv.includes("--watch");
+const scope = "sorryp";
+const project = "bandoche";
+const host = "bandoche-sigma.vercel.app";
+const state = ".bandoche";
+const fingerprint = `${state}/synced`;
+const pid = `${state}/watch.pid`;
+const status = `${state}/status.txt`;
+fs.mkdirSync(state, {recursive:true});
+
+function report(message) {
+  const line = `${new Date().toISOString()} ${message}`;
+  fs.writeFileSync(status, line + "\n");
+  console.log(line);
+}
+
+function vercel(args, input) {
+  // Never put the database password on the command line or echo CLI output.
+  const windows = process.platform === "win32";
+  const executable = windows ? process.execPath : "vercel";
+  const prefix = windows ? [path.join(process.env.APPDATA,"npm","node_modules","vercel","dist","vc.js")] : [];
+  return execFileSync(executable, [...prefix, ...args, "--scope", scope], {
+    input, stdio:["pipe","pipe","pipe"], encoding:"utf8", windowsHide:true, timeout:180000
+  });
+}
+
+async function sync() {
+  let stage = ".env 읽기";
+  try {
+    const value = parseEnv(fs.readFileSync(".env", "utf8")).DATABASE_URL?.trim();
+    if (!value) throw new Error();
+    const digest = createHash("sha256").update(value).digest("hex");
+    if (watch && fs.existsSync(fingerprint) && fs.readFileSync(fingerprint,"utf8") === digest) {
+      report("현재 설정과 일치합니다. .env 변경 대기 중");
+      return;
+    }
+
+    stage = "Vercel 배포 대상 확인";
+    const linked = JSON.parse(fs.readFileSync(".vercel/project.json", "utf8"));
+    if (linked.projectName !== project) throw new Error();
+    const deployment = JSON.parse(vercel(["inspect", host, "--json"]));
+    if (deployment.name !== project || deployment.target !== "production" ||
+        deployment.readyState !== "READY" || !deployment.id) throw new Error();
+
+    stage = "DB 접속 및 전용 테이블 확인";
+    report(stage);
+    const db = openDatabase(value);
+    try {
+      await prepare(db);
+      const rows = await readSamples(db);
+      if (rows.length !== 20) throw new Error();
+    } finally {
+      await db.end();
+    }
+    if (parseEnv(fs.readFileSync(".env","utf8")).DATABASE_URL?.trim() !== value) return;
+
+    stage = "Vercel 운영 비밀값 등록";
+    report(stage);
+    // On an interrupted deployment, even reverting to the old value must sync again.
+    if (fs.existsSync(fingerprint)) fs.unlinkSync(fingerprint);
+    vercel(["env","add","DATABASE_URL","--environment","production","--force","--sensitive",
+      "--yes","--project",project], value);
+    stage = "운영 재배포";
+    report(stage);
+    vercel(["redeploy",deployment.id,"--environment","production","--json"]);
+
+    stage = "운영 API와 DB 측정값 비교";
+    const response = await fetch(`https://${host}/api/readings`, {signal: AbortSignal.timeout(15000)});
+    if (!response.ok) throw new Error();
+    const {samples, source} = await response.json();
+    if (source !== "supabase" || samples?.length !== 20) throw new Error();
+    const latest = samples.at(-1);
+    const verify = openDatabase(value);
+    try {
+      const {rows} = await verify.query("SELECT readings FROM bandoche.demo_samples WHERE measured_at=$1", [latest.at]);
+      if (JSON.stringify(rows[0]?.readings) !== JSON.stringify(latest.readings)) throw new Error();
+    } finally {
+      await verify.end();
+    }
+    fs.writeFileSync(fingerprint, digest);
+    report(`운영 반영 및 검증 완료  https://${host}`);
+  } catch {
+    report(`${stage} 실패. 설정과 로그인 상태를 확인하고 .env를 다시 저장하세요.`);
+    if (!watch) process.exitCode = 1;
+  }
+}
+
+function running() {
+  if (!fs.existsSync(pid)) return false;
+  const number = Number(fs.readFileSync(pid, "utf8"));
+  if (!Number.isSafeInteger(number) || number < 1) return false;
+  try { process.kill(number, 0); return true; } catch { return false; }
+}
+
+async function start() {
+  if (process.argv.includes("--stop")) {
+    if (fs.existsSync(pid)) fs.unlinkSync(pid);
+    console.log("감시 종료를 요청했습니다.");
+    return;
+  }
+  if (running()) {
+    console.log("이미 .env 변경을 감시 중입니다. 상태는 .bandoche/status.txt에서 확인하세요.");
+    return;
+  }
+  if (!watch) return sync();
+  fs.writeFileSync(pid, String(process.pid));
+  const ownsLock = () => fs.existsSync(pid) && fs.readFileSync(pid,"utf8") === String(process.pid);
+  process.on("exit", () => { if (ownsLock()) fs.unlinkSync(pid); });
+  // Poll the file's metadata so editor save-by-rename and changes during a build are handled.
+  let last;
+  while (ownsLock()) {
+    const info = fs.statSync(".env", {throwIfNoEntry:false});
+    const version = info ? `${info.mtimeMs}:${info.size}` : "missing";
+    if (version !== last) {
+      last = version;
+      await sync();
+    }
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+}
+
+start().catch(() => {
+  console.error("동기화 프로그램을 시작할 수 없습니다. 파일과 접근 권한을 확인하세요.");
+  process.exitCode = 1;
+});
