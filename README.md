@@ -2,11 +2,15 @@
 
 FabScope는 반도체 생산 라인 4개의 가상 수율, 장비 온도, 알람을 보여 줍니다. 브라우저가 `GET /api/readings`를 호출하면 Vercel 서버 함수가 Supabase PostgreSQL에 접속합니다. DB 비밀번호는 서버에서만 사용합니다.
 
+[운영 화면](https://justdevelop-dashboard.vercel.app) · [Vercel 프로젝트](https://vercel.com/hyobinssyi/justdevelop-dashboard)
+
+`main`에 푸시하면 Vercel이 운영 환경 변수로 빌드하고 자동 배포합니다. 로컬 `.env`와 `.env.local`은 Git에서 제외됩니다.
+
 ## 팀장용 설정 순서
 
 **Supabase 초기화 → 접속 주소 확인 → Vercel 환경 변수 등록 → 배포 및 검증** 순서로 진행합니다. 최초 배포 전에 표를 만들어야 합니다. 빌드는 DB에 접속해 데이터를 확인하지만 표를 만들지는 않습니다.
 
-> **주의** 기존 `npm run db:sync`와 `npm run db:watch`는 [개인 Vercel 프로젝트를 대상으로 설정](tools/sync.js)되어 있습니다. 팀 운영 환경에서는 실행하지 마세요. 아래 절차는 팀장 계정으로 직접 설정합니다.
+> **운영 DB 변경** Vercel CLI에서 `vercel link --scope hyobinssyi --project justdevelop-dashboard`로 연결한 뒤 `npm run db:sync`를 실행하면 로컬 `.env`의 `DATABASE_URL`을 운영 비밀값으로 등록하고 현재 작업 폴더를 배포합니다. `npm run db:watch`는 파일 변경 시 같은 작업을 반복합니다. 두 명령 모두 커밋 전 변경사항까지 배포하므로 일반 코드 배포에는 `main` 푸시를 사용하세요.
 
 ## 1. Supabase에 전용 테이블과 계정 만들기
 
