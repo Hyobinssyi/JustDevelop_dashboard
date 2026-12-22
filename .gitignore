@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.vercel/
+.bandoche/
+node_modules/
+dist/
+*.log
+*.pem
+*.key
+supabase/.temp/
