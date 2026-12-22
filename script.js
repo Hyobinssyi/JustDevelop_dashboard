@@ -152,6 +152,12 @@ function applyReadings(data) {
   for (const [timestamp, readings] of windowRows) {
     if (!continuous || timestamp > lastTime) record(readings, new Date(timestamp));
   }
+  const restored = data.samples.filter(sample => sample.recovered === true);
+  const notice = $("#recovery");
+  notice.hidden = restored.length === 0;
+  notice.textContent = restored.length
+    ? `복구됨 · ${restored.length}건 · ${restored.map(sample => time(new Date(sample.at))).join(", ")}`
+    : "";
   serverData = true;
 }
 

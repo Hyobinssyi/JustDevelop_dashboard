@@ -6,7 +6,7 @@ const { parseEnv } = require("node:util");
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
-const { openDatabase, prepare, readSamples } = require("../lib/database");
+const { openDatabase, readSamples } = require("../lib/database");
 
 process.chdir(path.resolve(__dirname, ".."));
 const watch = process.argv.includes("--watch");
@@ -27,7 +27,9 @@ function vercel(args, input) {
   const windows = process.platform === "win32";
   const executable = windows ? process.execPath : "vercel";
   const prefix = windows ? [path.join(process.env.APPDATA,"npm","node_modules","vercel","dist","vc.js")] : [];
-  return execFileSync(executable, [...prefix, ...args], {
+  const scope = process.env.SYNC_VERCEL_SCOPE;
+  const options = scope ? ["--scope", scope] : [];
+  return execFileSync(executable, [...prefix, ...args, ...options], {
     input, stdio:["pipe","pipe","pipe"], encoding:"utf8", windowsHide:true, timeout:180000
   });
 }
@@ -40,6 +42,8 @@ async function sync() {
     stage = "Vercel 배포 대상 확인";
     const linked = JSON.parse(fs.readFileSync(".vercel/project.json", "utf8"));
     if (!linked.projectId || !linked.orgId) throw new Error();
+    const productionHost = process.env.SYNC_PRODUCTION_HOST;
+    if (productionHost && linked.projectId !== process.env.SYNC_PROJECT_ID) throw new Error();
     const digest = createHash("sha256").update(JSON.stringify([linked.orgId, linked.projectId, value])).digest("hex");
     if (watch && fs.existsSync(fingerprint) && fs.readFileSync(fingerprint,"utf8") === digest) {
       report("현재 설정과 일치합니다. .env 변경 대기 중");
@@ -50,9 +54,8 @@ async function sync() {
     report(stage);
     const db = openDatabase(value);
     try {
-      await prepare(db);
       const rows = await readSamples(db);
-      if (rows.length !== 20) throw new Error();
+      if (rows.length === 0) throw new Error();
     } finally {
       await db.end();
     }
@@ -65,7 +68,13 @@ async function sync() {
     vercel(["env","add","DATABASE_URL","--environment","production","--force","--sensitive","--yes"], value);
     stage = "운영 재배포";
     report(stage);
-    const created = JSON.parse(vercel(["deploy","--prod","--yes","--no-wait","--json"]));
+    let command = ["deploy", "--prod", "--yes"];
+    if (productionHost) {
+      const current = JSON.parse(vercel(["inspect", productionHost, "--json"]));
+      if (current.name !== linked.projectName || current.target !== "production") throw new Error();
+      command = ["redeploy", current.id, "--environment", "production"];
+    }
+    const created = JSON.parse(vercel([...command, "--no-wait", "--json"]));
     const {deployment} = JSON.parse(vercel(["deploy","wait",created.deployment.id,"--timeout","2m","--json"]));
     const deploymentUrl = new URL(deployment.productionUrl);
     if (deployment.target !== "production" || deployment.readyState !== "READY" || deploymentUrl.protocol !== "https:") throw new Error();
@@ -80,7 +89,7 @@ async function sync() {
     }
     if (!response.ok) throw new Error();
     const {samples, source} = await response.json();
-    if (source !== "supabase" || samples?.length !== 20) throw new Error();
+    if (source !== "supabase" || !samples?.length) throw new Error();
     const latest = samples.at(-1);
     const verify = openDatabase(value);
     try {
@@ -91,7 +100,9 @@ async function sync() {
     }
     fs.writeFileSync(fingerprint, digest);
     report(`운영 반영 및 검증 완료  ${deploymentUrl.origin}`);
-  } catch {
+  } catch (error) {
+    const reason = error.stderr?.match(/"reason":\s*"([a-z_]+)"/)?.[1];
+    console.error(stage, error.name, error.status, reason);
     report(`${stage} 실패. 설정과 로그인 상태를 확인하고 .env를 다시 저장하세요.`);
     if (!watch) process.exitCode = 1;
   }

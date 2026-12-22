@@ -13,7 +13,7 @@ module.exports = async function readings(req, res) {
   try {
     pool ??= openDatabase(process.env.DATABASE_URL);
     const samples = await readSamples(pool);
-    if (samples.length !== 20) throw new Error("Incomplete sample window");
+    if (samples.length === 0) throw new Error("No samples");
     return res.status(200).json({source: "supabase", samples});
   } catch {
     return res.status(503).json({error: "database_unavailable"});

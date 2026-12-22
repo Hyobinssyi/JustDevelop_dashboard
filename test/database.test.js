@@ -16,23 +16,18 @@ test("accepts either PostgreSQL URLs or user:password@host/db", () => {
   assert.throws(() => databaseConfig(""));
 });
 
-test("requests in the same 30-second bucket share four-line data", async t => {
-  t.mock.timers.enable({apis:["Date"], now:Date.UTC(2026, 11, 21)});
-  const rows = [];
-  const db = {async query(sql, args) {
-    if (sql.includes("INSERT INTO")) {
-      for (const sample of JSON.parse(args[0])) rows.push({...sample, at: new Date(sample.at)});
-      return {};
-    }
-    return {rows: rows.filter(x => x.at >= args[0] && x.at <= args[1]).sort((a,b) => a.at-b.at)};
+test("대시보드 조회는 저장된 측정값과 복구 여부만 시간순으로 반환한다", async () => {
+  const rows = [
+    { at: new Date(60000), recovered: false },
+    { at: new Date(30000), recovered: true }
+  ];
+  const db = {async query(sql) {
+    assert.match(sql, /^\s*SELECT[\s\S]+recovered[\s\S]+ORDER BY measured_at DESC\s+LIMIT 20\s*$/i);
+    return {rows: [...rows]};
   }};
-  const window = await readSamples(db);
-  assert.equal(window.length, 20);
-  assert.equal(window[0].readings.length, 4);
-  assert.deepEqual(await readSamples(db), window);
-  t.mock.timers.tick(30000);
-  assert.deepEqual((await readSamples(db)).slice(0,-1), window.slice(1));
-  assert.equal(rows.length, 21);
+  assert.deepEqual(await readSamples(db), [rows[1], rows[0]]);
+  rows.length = 0;
+  assert.deepEqual(await readSamples(db), []);
 });
 
 test("the API rejects writes and never returns a broken connection string", async () => {

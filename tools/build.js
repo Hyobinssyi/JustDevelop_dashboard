@@ -7,7 +7,7 @@ async function checkDatabase() {
   const db = openDatabase(process.env.DATABASE_URL);
   try {
     const data = await readSamples(db);
-    if (data.length !== 20) throw new Error("Invalid sample window");
+    if (data.length === 0) throw new Error("Invalid sample window");
   } finally {
     await db.end();
   }

@@ -39,17 +39,17 @@ BEGIN
 END $$;
 
 GRANT USAGE ON SCHEMA bandoche TO bandoche_app;
-GRANT SELECT, INSERT ON bandoche.demo_samples TO bandoche_app;
+GRANT SELECT ON bandoche.demo_samples TO bandoche_app;
 CREATE POLICY bandoche_demo_select ON bandoche.demo_samples
   FOR SELECT TO bandoche_app USING (true);
-CREATE POLICY bandoche_demo_insert ON bandoche.demo_samples
-  FOR INSERT TO bandoche_app WITH CHECK (true);
 
 SELECT current_setting('bandoche.initial_password') AS app_password;
 COMMIT;
 ```
 
-앱에는 전용 표의 조회와 추가 권한만 부여합니다. [서버 코드](lib/database.js)가 30초 간격으로 최근 20개 시점 중 누락된 가상 데이터를 채우므로 초기 데이터를 따로 넣을 필요가 없습니다. 공개 API에 노출되는 시연용 표이므로 실제 생산 정보는 넣지 마세요.
+앱 계정에는 조회 권한만 부여합니다. 새 DB에서는 [예약 작업 설정 SQL](supabase/migrations/20261222153000_fabscope_cron.sql)을 SQL Editor에서 실행한 후 연결하세요. 기존 DB의 접속 주소만 바꿔도 예약 작업은 새 DB로 이전되지 않습니다.
+
+Supabase가 30초마다 네 라인의 측정값을 한 줄로 기록합니다. 중단 후에는 마지막 성공 시점 이후 빠진 값을 채우고 화면에 ‘복구됨’으로 표시합니다. 한국 시간 매일 오전 3시에 90일이 지난 측정값과 7일이 지난 두 예약 작업의 실행 기록을 정리합니다. 무료 프로젝트가 일시정지되면 다시 활성화한 뒤 복구가 시작됩니다.
 
 ## 2. DATABASE_URL과 로컬 .env 설정
 
@@ -72,7 +72,7 @@ DATABASE_URL=bandoche_app.PROJECT_REF:PASSWORD@POOLER_HOST:6543/postgres
 
 ### 선택 사항 · 로컬 연결 검사
 
-Node.js 24에서 저장소 루트로 이동해 실행합니다. 마지막 명령은 실제 DB에 접속하고 빈 시점에 가상 데이터를 추가합니다.
+Node.js 24에서 저장소 루트로 이동해 실행합니다. 마지막 명령은 실제 DB에서 최근 측정값을 조회합니다.
 
 ```sh
 npm ci
@@ -95,11 +95,11 @@ node --env-file=.env tools/build.js
    | Value | 2단계에서 완성한 접속 주소만 입력합니다. `DATABASE_URL=`과 따옴표는 제외합니다. |
    | Environment | `Production`만 선택합니다. 미리보기에서 DB가 필요하면 별도 테스트 DB를 사용합니다. |
 
-4. 처음에는 **Deploy**를 누릅니다. 기존 프로젝트에서 값을 바꿨다면 **Deployments → 운영 배포 → Redeploy**를 실행합니다. 로컬 `.env`를 수정해도 팀 서버에 자동으로 전송되지 않습니다. [Vercel 환경 변수 안내](https://vercel.com/docs/environment-variables)
+4. 처음에는 **Deploy**를 누릅니다. 기존 프로젝트에서 값을 바꿨다면 **Deployments → 운영 배포 → Redeploy**를 실행합니다. 이 Mac의 자동 감시 서비스는 `.env`가 바뀌면 현재 운영 버전을 새 접속 주소로 재배포합니다. [Vercel 환경 변수 안내](https://vercel.com/docs/environment-variables)
 
 ## 4. 운영 연결 확인
 
-- 배포 상태가 **Ready**가 되면 운영 도메인 뒤에 `/api/readings`를 붙여 엽니다. HTTP 200과 함께 `"source": "supabase"`, `samples` 20개가 반환되어야 합니다.
+- 배포 상태가 **Ready**가 되면 운영 도메인 뒤에 `/api/readings`를 붙여 엽니다. HTTP 200과 함께 `"source": "supabase"`, `samples` 최대 20개가 반환되어야 합니다.
 - 운영 화면 상단에 **Supabase · 가상 데이터**가 표시되고 KPI 카드 3개와 라인 4개가 보이는지 확인합니다. 로컬 가상값으로도 화면이 표시되므로 연결 표시를 함께 확인하세요.
 - Supabase SQL Editor에서 아래 조회 결과의 최신 시각과 측정값을 API의 마지막 샘플과 비교합니다.
 
