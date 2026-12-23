@@ -352,3 +352,35 @@ dialog::backdrop { background: #0d1b3370; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* 공정 상세 영역 */
+#process-detail { display: grid; gap: 16px; margin-top: 16px; }
+.ox-furnaces, .ox-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); }
+.ox-methods { display: flex; gap: 8px; }
+.ox-methods [aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: white; }
+.ox-box { background: white; border: 1px solid var(--line); border-radius: 12px; padding: 18px; min-width: 0; text-align: left; }
+.ox-box h2 { font-size: 16px; margin-bottom: 8px; }
+button.ox-box { display: grid; justify-content: start; justify-items: start; gap: 2px; }
+button.ox-box[aria-pressed="true"] { outline: 2px solid var(--blue); }
+.ox-note { color: var(--muted); font-size: 13px; }
+.ox-scroll { overflow: auto; max-height: 320px; }
+#process-detail table { min-width: max-content; table-layout: auto; font-size: 14px; }
+#process-detail th, #process-detail td { width: auto; height: auto; padding: 8px 10px; font-size: 14px; }
+#process-detail svg { display: block; width: 100%; height: auto; }
+#process-detail svg text { font-size: 12px; fill: var(--muted); }
+.ox-level { display: inline-block; padding: 1px 8px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+.ox-normal { color: #006d5d; background: #e3f7f3; }
+.ox-warning { color: #8a4b00; background: #fff1da; }
+.ox-danger { color: #b4232c; background: #fde7e9; }
+.ox-pending { color: var(--muted); background: #edf1f7; }
+.ox-band { fill: #00a89118; }
+.ox-line { fill: none; stroke: var(--blue); stroke-width: 2; }
+.ox-fill-normal { fill: var(--blue); }
+.ox-fill-warning { fill: #e0911d; }
+.ox-fill-danger { fill: var(--red); }
+.ox-fill-pending { fill: #b8c2d1; }
+#process-detail form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0; align-items: end; }
+#process-detail form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+#process-detail form p { grid-column: 1 / -1; }
+#process-detail input, #process-detail select { height: 36px; min-width: 0; border: 1px solid #d5deea; border-radius: 8px; padding: 0 8px; font: inherit; }
+@media (min-width: 600px) { #process-detail .ox-wide { grid-column: span 2; } }
