@@ -59,3 +59,53 @@ test("예시 데이터는 언제 열어도 네 가지 판정을 포함하고 새
     assert.notEqual(before, after);
   }
 });
+
+const at = time => `2026-12-23T09:${time}.000Z`;
+const now = Date.parse(at("45:00"));
+const verdict = (thickness, ttv, alarm_id = null) => [
+  {metric: "thickness_um", level: thickness, value: 786, alarm_id},
+  {metric: "ttv_um", level: ttv, value: 4, alarm_id: null}
+];
+const inspected = (time, no, assessments) => ({stage: "inspect", equipment_id: "INS-01", lot_id: "L", wafer_id: `L-${no}`,
+  measured_at: at(time), thickness_um: 786, ttv_um: 4, points_um: [786, 784, 788, 785, 787], assessments});
+const polished = (time, run_id, polish_pressure_kpa, lot_id = "L") =>
+  ({stage: "polish", equipment_id: "POL-01", lot_id, run_id, measured_at: at(time), polish_pressure_kpa});
+const api = {
+  equipment: [{equipment_id: "POL-01", name: "연마기"}, {equipment_id: "SAW-01", name: "절단기"}, {equipment_id: "NEW", name: "새 설비"}],
+  latest: [{...polished("44:30", "3", 20), ended_at: null}, {equipment_id: "SAW-01", measured_at: at("30:00"), ended_at: at("30:00")}],
+  thresholds: [
+    {metric: "thickness_um", target: 900, normal_limit: 1, warning_limit: 2, effective_from: at("50:00")},
+    {metric: "thickness_um", target: 775, normal_limit: 5, warning_limit: 10, effective_from: at("00:00")},
+    {metric: "ttv_um", target: null, normal_limit: 4, warning_limit: 6, effective_from: at("00:00")}
+  ],
+  // API는 최신순으로 돌려준다.
+  history: [inspected("41:30", "04", []), inspected("38:30", "03", verdict("danger", "normal", "1")), inspected("35:30", "02", verdict("warning", "normal", "1"))],
+  polish: [polished("44:30", "3", 99), polished("38:00", "2", 20.2), polished("37:30", "2", 19.9), polished("37:00", "2", 19.6), polished("35:00", "1", 18)],
+  alarms: [{alarm_id: "1", equipment_id: "INS-01", metric: "thickness_um", opened_at: at("35:30"), cleared_at: null, level: "danger", value: 786, measured_at: at("38:30")}],
+  quality: {inspected: 2, defective: 1, defect_rate_pct: 50}
+};
+
+test("API 응답은 DB 판정을 그대로 쓰고 검사 직전 연마만 연결한다", () => {
+  const view = wafer.fromApi(api, now);
+  assert.deepEqual(view.inspections.map(row => row.wafer_id), ["L-02", "L-03", "L-04"]);
+  // 786 µm를 화면에서 다시 판정하면 모두 위험이지만 저장된 판정을 따른다.
+  assert.deepEqual(view.inspections.map(row => row.level), [WARNING, DANGER, UNKNOWN]);
+  assert.deepEqual(view.inspections.map(row => row.polish_pressure_kpa), [18, 19.9, null]);
+  assert.equal(view.inspections[1].polish_count, 3);
+  assert.deepEqual(view.criteria.thickness_um, {target: 775, normal: 5, warning: 10});
+  assert.deepEqual(view.criteria.ttv_um, {target: 0, normal: 4, warning: 6});
+  assert.deepEqual(view.quality, {inspected: 2, defects: 1, rate: 50});
+  assert.deepEqual(view.equipment.map(item => item.status), ["running", "stale", "none"]);
+});
+
+test("API 알람은 등급 변화와 시작 웨이퍼를 붙이고 1시간이 지난 해제 알람은 뺀다", () => {
+  const old = {...api.alarms[0], alarm_id: "0", opened_at: "2026-12-23T08:00:00.000Z", cleared_at: "2026-12-23T08:30:00.000Z"};
+  const {alarms} = wafer.fromApi({...api, alarms: [...api.alarms, old]}, now);
+  assert.equal(alarms.length, 1);
+  assert.equal(alarms[0].wafer_id, "L-02");
+  assert.deepEqual(alarms[0].changes.map(change => change.level), [WARNING, DANGER]);
+  // 연결된 검사가 화면 밖에 있으면 마지막 이상 판정만 보여 준다.
+  const [outside] = wafer.fromApi({...api, history: []}, now).alarms;
+  assert.equal(outside.wafer_id, null);
+  assert.deepEqual(outside.changes.map(change => change.value), [786]);
+});

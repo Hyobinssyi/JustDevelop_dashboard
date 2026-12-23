@@ -5,7 +5,7 @@
 | 메뉴 | 주소 | 현재 데이터 | 후속 작업 |
 | --- | --- | --- | --- |
 | 종합 현황 | `#overview` | 기존 4개 라인의 수율·온도 | 기존 `/api/readings` 유지 |
-| 웨이퍼 제조 | `#wafer` | [웨이퍼 예시](../ui/wafer.js) | [#8](https://github.com/Hyobinssyi/JustDevelop_dashboard/issues/8) |
+| 웨이퍼 제조 | `#wafer` | [DB 웨이퍼 데이터](wafer-quality.md), 파일로 직접 열면 [예시](../ui/wafer-data.js) | [#8](https://github.com/Hyobinssyi/JustDevelop_dashboard/issues/8) |
 | 산화 | `#oxidation` | [DB 산화 데이터](oxidation.md), 파일로 직접 열면 건식 예시 | [#12](https://github.com/Hyobinssyi/JustDevelop_dashboard/issues/12) |
 | 알람 이력 | `#alarms` | 기존 4개 라인에서 계산한 알람 | 공정 예시와 분리 |
 
@@ -15,8 +15,9 @@
 
 | 선택 항목 | 역할 |
 | --- | --- |
-| `load()` | 오래된 순서의 행 전체를 돌려준다. 행의 `levels`에 항목별 등급을 넣으면 표에서 강조한다 |
-| `render(rows, view)` | 카드 아래 `#process-view`와 위쪽 알림 `#process-alert`를 그린다 |
+| `load()`, `rows`, `status` | HTTP로 열었을 때 DB 값을 받아 오래된 순서의 `rows`와 연결 상태 `status`를 채운다. 행의 `levels`에 항목별 등급을 넣으면 표에서 강조한다 |
+| `sample()` | 파일로 직접 열었을 때 쓸 행 전체를 돌려준다. 이 항목이 있으면 추가 영역을 표 위 `#process-view`에 그린다 |
+| `render(view)` | 추가 영역을 그린다. `sample()`이 없으면 표 아래 `#process-detail`을 쓴다 |
 | `item`, `detail(row)` | 표에 식별 번호 열을 추가하고 상세 창을 연다 |
 | `pending`, `criteria()` | 판정 대기(3) 필터와 판정 기준 창을 제공한다 |
 

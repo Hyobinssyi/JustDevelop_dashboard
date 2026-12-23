@@ -1,20 +1,56 @@
 "use strict";
 
 // 웨이퍼 제조 화면 (#8). 공통 카드·표·필터·CSV는 script.js가 그린다.
-// 이 예시는 종합 현황과 알람 이력에 합산하지 않는다.
+// HTTP로 열면 DB 값을, 파일로 직접 열면 예시 데이터를 쓴다. 종합 현황과 알람 이력에는 합산하지 않는다.
 const waferPage = (() => {
   const itemNames = {thickness_um: "기판 두께", ttv_um: "두께 편차"};
-  const statusNames = {running: ["가동", "normal"], idle: ["대기", "unknown"], down: ["정지", "danger"]};
+  const statusNames = {running: ["가동", "normal"], idle: ["대기", "unknown"], stale: ["신호 없음", "warning"], none: ["측정 대기", "unknown"]};
   const pointNames = ["중앙", "상", "하", "좌", "우"];
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const fixed = value => Number.isFinite(value) ? value.toFixed(1) : "—";
   const clock = at => time(new Date(at));
   let data;
+  let request = 0;
 
-  // 공정 API(#3)가 준비되면 createSample 대신 응답을 같은 모양으로 바꿔 넣는다.
-  function load() {
+  const toRows = () => data.inspections.map(row => ({...row, at: new Date(row.measured_at)}));
+
+  function sample() {
     data = WaferData.createSample();
-    return data.inspections.map(row => ({...row, at: new Date(row.measured_at)}));
+    return toRows();
+  }
+
+  async function get(url) {
+    const response = await fetch(url, {cache: "no-store", signal: AbortSignal.timeout(12000)});
+    const body = await response.json();
+    if (!response.ok || body.source !== "supabase" || !Array.isArray(body.items)) throw new Error(body.error || "unavailable");
+    return body.items;
+  }
+
+  async function load() {
+    const mine = ++request;
+    const api = "/api/processes?process=wafer&view=";
+    const from = new Date(Date.now() - WaferData.PERIOD).toISOString();
+    try {
+      const [equipment, latest, thresholds, history, polish, alarms, quality] = await Promise.all([
+        get(api + "equipment"), get(api + "latest"), get(api + "thresholds&equipment_id=INS-01"),
+        get(`${api}history&equipment_id=INS-01&limit=${WaferData.WINDOW}`),
+        // 웨이퍼마다 연마 신호가 3건이다. 진행 중인 작업까지 넉넉히 받는다.
+        get(`${api}history&equipment_id=POL-01&limit=${WaferData.WINDOW * 3 + 10}`),
+        get(api + "alarms&equipment_id=INS-01&limit=50"),
+        get(`/api/wafers?view=quality&equipment_id=INS-01&from=${encodeURIComponent(from)}`)
+      ]);
+      const next = WaferData.fromApi({equipment, latest, thresholds, history, polish, alarms, quality: quality[0]});
+      if (mine !== request) return;
+      data = next;
+      page.rows = toRows();
+      page.status = {state: "online", label: "Supabase · 가상 데이터",
+        message: page.rows.length ? "" : "검사가 끝난 웨이퍼가 아직 없습니다. 측정 대기 중입니다."};
+    } catch {
+      if (mine !== request) return;
+      // 예시 값으로 채우지 않고, 마지막으로 받은 값이 있으면 그대로 둔다.
+      page.status = {state: "offline", label: page.rows.length ? "이전 측정값" : "연결 실패",
+        message: "웨이퍼 데이터를 가져오지 못했습니다." + (page.rows.length ? " 마지막으로 받은 값을 표시합니다." : "")};
+    }
   }
 
   // ---- 그래프 ----
@@ -41,6 +77,11 @@ const waferPage = (() => {
     if (!items?.length || !width) return;
     const box = {left: 38, right: width - 12, top: 10, bottom: height - 24};
     const values = items.map(item => item.value).filter(Number.isFinite);
+    if (!values.length && !limit) {
+      el.innerHTML = '<p class="legend">표시할 측정값이 없습니다.</p>';
+      plot.x = null;
+      return;
+    }
     const oneSided = limit?.target === 0;
     let ticks, low, high;
     if (limit) {
@@ -99,7 +140,7 @@ const waferPage = (() => {
     plot.index = index;
     el.querySelector(".cursor").innerHTML = `<line x1="${x(index)}" x2="${x(index)}" y1="${box.top}" y2="${box.bottom}" stroke="#8a98ac"/>` +
       (known ? marker(x(index), y(item.value), item.level) : "");
-    tip.innerHTML = `<b>${known ? `${fixed(item.value)} ${unit}` : "측정점 누락"}</b>${clock(item.at)} 검사<br>${esc(item.wafer)}` +
+    tip.innerHTML = `<b>${known ? `${fixed(item.value)} ${unit}` : "측정값 없음"}</b>${clock(item.at)} 검사<br>${esc(item.wafer)}` +
       (item.level === undefined ? "" : ` · ${names[item.level]}`);
     tip.hidden = false;
     const left = x(index) + 12 + tip.offsetWidth > width ? x(index) - 12 - tip.offsetWidth : x(index) + 12;
@@ -142,20 +183,19 @@ const waferPage = (() => {
     view.innerHTML = `<div class="process-grid">
       ${Object.entries(plots).map(([key, {title, unit}]) => box(key, title, unit,
         `<p class="legend" id="${key}-legend"></p><div class="plot" id="${key}-plot"></div>`)).join("")}
-      ${box("equipment", "설비 가동 상태", "", '<ul class="equipment" id="equipment"></ul>')}
-    </div>${box("wafer-alarm", "웨이퍼 알람", "최근 20분", '<ul class="alarm-list" id="wafer-alarms"></ul>')}`;
+      ${box("equipment", "설비 가동 상태", "", '<ul class="equipment" id="equipment"></ul><p class="legend">마지막 신호와 작업 종료 여부로 추정한 상태입니다.</p>')}
+    </div>${box("wafer-alarm", "웨이퍼 알람", data.period, '<ul class="alarm-list" id="wafer-alarms"></ul>')}`;
     for (const [key, plot] of Object.entries(plots)) {
       plot.el = $(`#${key}-plot`);
       setupPlot(key, plot);
     }
   }
 
-  function renderAlert(rows) {
+  function renderAlert() {
     const active = data.alarms.filter(alarm => !alarm.ended_at).sort((a, b) => b.level - a.level);
-    const {inspected, defects, rate} = WaferData.defectRate(rows);
+    const {inspected, defects, rate} = data.quality;
     const top = active[0];
-    // 가장 최근 측정값을 보여 주고, 측정점이 빠졌으면 마지막 알람 값을 쓴다.
-    const value = top && (rows.at(-1)[top.item] ?? top.changes.at(-1).value);
+    const value = top?.value ?? top?.changes.at(-1).value;
     $("#process-alert").className = styles[top?.level ?? 0];
     $("#process-alert").innerHTML = `<div>${top
       ? `<strong>${names[top.level]} · ${itemNames[top.item]} ${fixed(value)} µm</strong><small>${esc(top.equipment_id)} · ${clock(top.started_at)} 발생${active.length > 1 ? ` · 외 ${active.length - 1}건` : ""}</small>`
@@ -164,10 +204,10 @@ const waferPage = (() => {
   }
 
   function renderLists() {
-    $("#equipment").innerHTML = data.equipment.map(({id, name, stage, status, readings}) => {
+    $("#equipment").innerHTML = data.equipment.map(({id, name, stage, status, readings, last_at}) => {
       const [label, style] = statusNames[status] ?? ["알 수 없음", "unknown"];
       const values = readings.map(r => `${esc(r.label)} <strong>${esc(r.value)}</strong> ${esc(r.unit)}`).join("<br>");
-      return `<li><div><strong>${esc(name)}</strong><p>${esc(id)} · ${esc(stage)}</p></div><span class="value">${values}</span>
+      return `<li><div><strong>${esc(name)}</strong><p>${esc(id)} · ${esc(stage)}${last_at ? ` · ${clock(last_at)}` : ""}</p></div><span class="value">${values}</span>
         <span class="badge ${style}"><b class="dot"></b>${label}</span></li>`;
     }).join("");
     const alarms = [...data.alarms].sort((a, b) => Boolean(a.ended_at) - Boolean(b.ended_at));
@@ -175,18 +215,20 @@ const waferPage = (() => {
       // 끝난 알람은 가장 높았던 등급으로 표시한다.
       const level = alarm.ended_at ? Math.max(...alarm.changes.map(change => change.level)) : alarm.level;
       const history = alarm.changes.map(change => `${names[change.level]} ${fixed(change.value)}`).join(" → ");
-      return `<li>${badge(level)}<div><strong>${itemNames[alarm.item]}</strong><p>${esc(alarm.equipment_id)} · ${esc(alarm.wafer_id)}부터 · ${history} µm</p></div>
+      return `<li>${badge(level)}<div><strong>${itemNames[alarm.item]}</strong><p>${esc(alarm.equipment_id)}${alarm.wafer_id ? ` · ${esc(alarm.wafer_id)}부터` : ""} · ${history} µm</p></div>
         <p>${clock(alarm.started_at)} 발생 · ${alarm.ended_at ? clock(alarm.ended_at) + " 해제" : "<strong>진행 중</strong>"}</p></li>`;
     }).join("") || "<li>최근 알람이 없습니다.</li>";
   }
 
-  function render(rows, view) {
+  function render(view) {
+    if (!data?.inspections.length) return;
     if (!view.querySelector("#equipment")) build(view);
-    renderAlert(rows);
+    renderAlert();
     for (const [key, plot] of Object.entries(plots)) {
       plot.limit = data.criteria[key];
-      plot.items = rows.map(row => ({at: row.at, value: row[key], level: row.levels[key], wafer: row.wafer_id}));
-      $(`#${key}-legend`).innerHTML = plot.limit ? legend(key, plot.limit) : "연마 시점의 압력입니다. 원인 추적용이며 등급을 매기지 않습니다.";
+      plot.items = data.inspections.map(row => ({at: row.measured_at, value: row[key], level: row.levels[key], wafer: row.wafer_id}));
+      $(`#${key}-legend`).innerHTML = plot.limit ? legend(key, plot.limit)
+        : itemNames[key] ? "적용 중인 기준이 없습니다." : "웨이퍼를 연마할 때의 평균 압력입니다. 원인 추적용이며 등급을 매기지 않습니다.";
       draw(key);
     }
     renderLists();
@@ -198,20 +240,21 @@ const waferPage = (() => {
       ${line("기판 두께 (평균)", fixed(row.thickness_um) + " µm", row.levels.thickness_um)}
       ${line("두께 편차 (TTV)", fixed(row.ttv_um) + " µm", row.levels.ttv_um)}
       ${pointNames.map((name, i) => line(name, fixed(row.points_um?.[i]) + " µm")).join("")}
-      ${line(`연마 압력 (${esc(row.polisher_id)})`, fixed(row.polish_pressure_kpa) + " kPa")}
-      <p class="detail-note">${clock(row.polished_at)} 연마 · ${clock(row.measured_at)} 검사 (${esc(row.equipment_id)})</p>`;
+      ${line(`연마 압력${row.polish_count > 1 ? ` (${row.polish_count}회 평균)` : ""}`, fixed(row.polish_pressure_kpa) + " kPa")}
+      <p class="detail-note">${row.polished_at ? `${clock(row.polished_at)} 연마 (${esc(row.polisher_id)}) · ` : ""}${clock(row.measured_at)} 검사 (${esc(row.equipment_id)})</p>`;
   }
 
   function criteria() {
     const {thickness_um: t, ttv_um: v} = data.criteria;
+    if (!t || !v) return "<p>적용 중인 기준이 없는 항목이 있어 판정 대기로 표시합니다.</p>";
     return `<div class="detail-row">${badge(0)}<p>두께 ${t.target} ± ${t.normal} µm, TTV ${v.normal} µm 이하</p></div>
       <div class="detail-row">${badge(1)}<p>두께 ± ${t.warning} µm 이하, TTV ${v.warning} µm 이하</p></div>
       <div class="detail-row">${badge(2)}<p>두께 ± ${t.warning} µm 초과 또는 TTV ${v.warning} µm 초과</p></div>
-      <div class="detail-row">${badge(3)}<p>5점 중 빠진 측정점이 있음</p></div>
-      <p class="detail-note">시연용 기준입니다. 두께는 5점 평균, TTV는 최대와 최소의 차이입니다. 위험인 웨이퍼를 불량으로 집계합니다.</p>`;
+      <div class="detail-row">${badge(3)}<p>측정점이 빠졌거나 판정 결과가 없음</p></div>
+      <p class="detail-note">현재 적용 중인 시연용 기준입니다. 이전 검사는 검사 당시 기준으로 판정했습니다. 두께는 5점 평균, TTV는 최대와 최소의 차이입니다. 위험인 웨이퍼를 불량으로 집계합니다.</p>`;
   }
 
-  return {
+  const page = {
     title: "웨이퍼 제조",
     panel: "웨이퍼 검사 기록",
     columns: [
@@ -220,6 +263,10 @@ const waferPage = (() => {
       {key: "polish_pressure_kpa", label: "연마 압력", unit: "kPa", icon: "gauge"}
     ],
     item: {key: "wafer_id", label: "웨이퍼", short: row => row.wafer_id.replace(`${row.lot_id}-`, "")},
-    pending: true, load, render, detail, criteria
+    pending: true,
+    rows: [],
+    status: {state: "pending", label: "연결 중", message: "웨이퍼 데이터를 불러오는 중입니다."},
+    load, sample, render, detail, criteria
   };
+  return page;
 })();

@@ -66,9 +66,9 @@ function processRows() {
 
 function refreshExample() {
   const {columns, examples} = page;
-  // 직접 데이터를 만드는 공정은 오래된 순서의 행 전체를 돌려준다.
-  if (page.load) {
-    exampleHistory.set(page, {rows: page.load()});
+  // 시연값을 직접 만드는 공정은 오래된 순서의 행 전체를 돌려준다.
+  if (page.sample) {
+    exampleHistory.set(page, {rows: page.sample()});
     return;
   }
   const state = exampleHistory.get(page) || {rows:[], cursor:0};
@@ -178,7 +178,9 @@ function renderFeedback() {
   $("#recovery").hidden = Boolean(page) || !$("#recovery").textContent;
   const empty = live() && !page.rows.length;
   for (const selector of [".summary", ".panel", "footer"]) $(selector).hidden = empty || (!page && state === "pending");
-  $("#process-detail").hidden = !live();
+  // sample이 있는 공정은 표 위의 #process-view, 그 밖의 공정은 표 아래의 #process-detail에 그린다.
+  $("#process-detail").hidden = !live() || Boolean(page.sample);
+  for (const selector of ["#process-alert", "#process-view"]) $(selector).hidden = empty || !page?.sample;
 }
 
 // 시간과 측정값을 모두 확인한 후에만 화면의 데이터를 교체한다.
@@ -223,21 +225,17 @@ function applyReadings(data) {
 
 function renderDashboard() {
   renderFeedback();
-  for (const id of ["#process-alert", "#process-view"]) $(id).hidden = !page?.render;
   if (!page && connection.state === "pending") {
     $("#current-status").textContent = "";
     $("#message").textContent = "";
     return;
   }
-  if (live()) {
-    page.render($("#process-detail"));
-    if (!page.rows.length) {
-      $("#current-status").textContent = "";
-      return;
-    }
+  if (live() || page?.sample) page.render($(page.sample ? "#process-view" : "#process-detail"));
+  if (live() && !page.rows.length) {
+    $("#current-status").textContent = "";
+    return;
   }
   renderSummary();
-  page?.render?.(processRows(), $("#process-view"));
   renderTable();
   const status = page ? names[processRows().at(-1).level] : `활성 알람 ${latest().alarms}건`;
   $("#message").textContent = `${$("#source").textContent}. ${status}`;
@@ -292,6 +290,7 @@ async function refresh() {
 }
 
 function chart({key, unit, bars}, values) {
+  if (!values.length) return "";
   const max = Math.max(...values);
   const min = Math.min(...values);
   let drawing;
@@ -390,7 +389,7 @@ function processRow(row) {
   const cells = page.columns.map(({key, digits = 1}) =>
     `<td><span class="${levelClass(row.levels?.[key])}">${decimal(row[key], digits)}</span></td>`);
   const {item} = page;
-  const id = item && row[item.key];
+  const id = item && String(row[item.key]).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const button = item ? `<td><button class="item" aria-haspopup="dialog" aria-label="${id} 상세 보기"><span class="full">${id}</span><span class="short">${item.short(row)}</span></button></td>` : "";
   return `<tr${item ? ` data-id="${id}"` : ""}><td>${time(row.at)}</td>${button}${cells.join("")}<td>${badge(row.level)}</td></tr>`;
 }

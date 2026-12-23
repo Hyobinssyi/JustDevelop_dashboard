@@ -69,7 +69,7 @@ test("느린 응답이 공정 화면을 덮지 않고, 실패 시 이전 값과 
       if (fail) return route.fulfill({status:503, json:{error:"database_unavailable"}});
       return route.fulfill({json:{source:"supabase", samples:[sample]}});
     }
-    if (["index.html","script.js","style.css","ui/wafer.css","ui/wafer-data.js","ui/wafer.js","ui/oxidation.js"].includes(asset)) {
+    if (["index.html","script.js","style.css"].includes(asset) || asset.startsWith("ui/")) {
       return route.fulfill({path:path.join("dist", asset)});
     }
     await route.abort();
@@ -80,7 +80,9 @@ test("느린 응답이 공정 화면을 덮지 않고, 실패 시 이전 값과 
   const response = p.waitForResponse("**/api/readings");
   release.resolve();
   await (await response).finished();
-  assert.equal(await p.getAttribute(".simulation", "data-state"), "preview");
+  // 웨이퍼 API는 막혀 있으므로 종합 현황의 성공 상태가 덮어쓰면 online이 된다.
+  await p.waitForSelector('.simulation[data-state="offline"]');
+  assert.match(await p.textContent("#feedback"), /웨이퍼 데이터/);
   assert.ok(await p.isHidden("#recovery"));
   await navigate(p, "overview");
   await p.waitForSelector('.simulation[data-state="online"]');
@@ -120,4 +122,54 @@ test("웨이퍼 화면의 그래프, 판정 대기, 상세와 판정 기준", as
     assert.ok(await p.isHidden("#process-alert"));
     assert.equal(await p.locator('[data-filter="4"]').count(), 0);
   }
+});
+
+test("웨이퍼 화면은 DB 값을 표시하고 실패해도 마지막 값을 유지한다", async t => {
+  const p = await openPage(t);
+  await p.clock.setFixedTime(new Date("2026-12-23T09:45:00Z"));
+  let mode = "empty";
+  const row = {stage:"inspect", equipment_id:"INS-01", lot_id:"L", wafer_id:"L-<b>1", measured_at:"2026-12-23T09:41:30Z",
+    thickness_um:786, ttv_um:4, points_um:[786,784,788,785,787],
+    assessments:[{metric:"thickness_um", level:"danger", value:786, alarm_id:"1"}, {metric:"ttv_um", level:"normal", value:4}]};
+  const items = {
+    equipment:[{equipment_id:"INS-01", name:"두께 검사기"}], latest:[],
+    thresholds:[{metric:"thickness_um", target:775, normal_limit:5, warning_limit:10, effective_from:"1970-01-01T00:00:00Z"}],
+    alarms:[{alarm_id:"1", equipment_id:"INS-01", metric:"thickness_um", opened_at:row.measured_at, cleared_at:null, level:"danger", value:786, measured_at:row.measured_at}],
+    quality:[{inspected:1, defective:1, defect_rate_pct:100}]
+  };
+  await p.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (!url.pathname.startsWith("/api/")) return route.fulfill({path:path.join("dist", url.pathname)});
+    if (mode === "fail" || !["/api/processes","/api/wafers"].includes(url.pathname)) return route.fulfill({status:503, json:{error:"database_unavailable"}});
+    const view = url.searchParams.get("view");
+    const history = mode === "data" && url.searchParams.get("equipment_id") === "INS-01" ? [row] : [];
+    return route.fulfill({json:{source:"supabase", items:view === "history" ? history : items[view]}});
+  });
+  await p.goto("https://dashboard.test/index.html#wafer");
+  await p.waitForSelector('.simulation[data-state="online"]');
+  assert.match(await p.textContent("#feedback"), /측정 대기/);
+  assert.ok(await p.isHidden(".summary"));
+  assert.ok(await p.isHidden("#process-view"));
+  mode = "data";
+  await p.click("#refresh");
+  await p.waitForSelector("tbody .item");
+  assert.equal(await p.textContent("#thickness_um"), "786.0");
+  assert.equal(await p.textContent("tbody .full"), "L-<b>1");
+  assert.match(await p.textContent("#process-alert"), /위험 · 기판 두께 786\.0[\s\S]+100\.0%/);
+  assert.ok(await p.isHidden("#process-detail"));
+  // 연마 신호가 하나도 없어도 나머지 화면은 그린다.
+  assert.equal(await p.textContent("#polish_pressure_kpa"), "—");
+  assert.match(await p.textContent("#polish_pressure_kpa-plot"), /측정값이 없습니다/);
+  await p.click("tbody .item");
+  assert.match(await p.textContent("#detail"), /788\.0 µm/);
+  await p.click("#close");
+  mode = "fail";
+  await p.click("#refresh");
+  await p.waitForSelector("#retry");
+  assert.equal(await p.textContent("#source"), "이전 측정값");
+  assert.equal(await p.textContent("#thickness_um"), "786.0");
+  await navigate(p, "oxidation");
+  await p.waitForSelector('.simulation[data-state="offline"]');
+  assert.ok(await p.isHidden("#process-view"));
+  assert.ok(await p.isVisible("#process-detail"));
 });
