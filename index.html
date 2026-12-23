@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#101e34">
   <title>반도체 공정 대시보드 · FabScope</title>
   <link rel="stylesheet" href="style.css">
+  <script src="ui/wafer.js" defer></script>
+  <script src="ui/oxidation.js" defer></script>
   <script src="script.js" defer></script>
 </head>
 <body>
@@ -20,7 +22,9 @@
         FabScope
       </a>
       <nav aria-label="대시보드 메뉴">
-        <a href="#overview" aria-current="page"><i data-icon="grid"></i>공정 현황</a>
+        <a href="#overview" aria-current="page"><i data-icon="grid"></i>종합 현황</a>
+        <a href="#wafer"><i data-icon="wafer"></i>웨이퍼 제조</a>
+        <a href="#oxidation"><i data-icon="layers"></i>산화</a>
         <a href="#alarms"><i data-icon="bell"></i>알람 이력</a>
       </nav>
       <div class="meta">
@@ -31,39 +35,20 @@
   </header>
   <main class="wrap">
     <div class="headline">
-      <h1>반도체 공정 대시보드</h1>
+      <div class="title"><h1>반도체 공정 대시보드</h1><span id="current-status"></span></div>
       <div class="actions">
         <label class="switch">
           <input id="auto" type="checkbox" role="switch" checked>
           <span class="track"></span>자동 갱신 (30초)
         </label>
-        <button class="btn" id="refresh"><i data-icon="refresh"></i>새로고침</button>
+        <button class="btn" id="refresh"><i data-icon="refresh"></i><span>새로고침</span></button>
       </div>
     </div>
+    <div id="feedback" role="status" hidden>
+      <i data-icon="info"></i><span></span><button id="retry" class="btn" hidden>다시 시도</button>
+    </div>
     <p id="recovery" role="status" hidden></p>
-    <section class="summary" aria-label="전체 라인 주요 지표">
-      <article class="card yield">
-        <h2><i data-icon="trend"></i>평균 수율</h2>
-        <p class="metric"><strong id="yield"></strong> %</p>
-        <div class="comparison" id="yield-change"></div>
-        <div class="chart" id="yield-chart"></div>
-      </article>
-      <article class="card temperature">
-        <h2><i data-icon="temp"></i>평균 온도</h2>
-        <p class="metric"><strong id="temperature"></strong> °C</p>
-        <div class="comparison" id="temperature-change"></div>
-        <div class="chart" id="temperature-chart"></div>
-      </article>
-      <article class="card alarms">
-        <h2><i data-icon="ring"></i>활성 알람</h2>
-        <p class="metric"><strong id="alarms-count"></strong> 건</p>
-        <div class="comparison counts">
-          <span class="danger"><b class="dot"></b>위험 <strong id="danger-count"></strong></span>
-          <span class="warning"><b class="dot"></b>주의 <strong id="warning-count"></strong></span>
-        </div>
-        <div class="chart" id="alarms-chart"></div>
-      </article>
-    </section>
+    <section class="summary" aria-label="주요 지표"></section>
     <section class="panel" aria-labelledby="panel-title">
       <div class="panel-head">
         <h2 id="panel-title">라인별 공정 현황</h2>
