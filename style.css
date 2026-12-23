@@ -360,7 +360,7 @@ dialog::backdrop { background: #0d1b3370; }
 .ox-methods [aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: white; }
 .ox-box { background: white; border: 1px solid var(--line); border-radius: 12px; padding: 18px; min-width: 0; text-align: left; }
 .ox-box h2 { font-size: 16px; margin-bottom: 8px; }
-button.ox-box { display: grid; justify-items: start; gap: 2px; }
+button.ox-box { display: grid; justify-content: start; justify-items: start; gap: 2px; }
 button.ox-box[aria-pressed="true"] { outline: 2px solid var(--blue); }
 .ox-note { color: var(--muted); font-size: 13px; }
 .ox-scroll { overflow: auto; max-height: 320px; }
