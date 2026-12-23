@@ -224,7 +224,7 @@ dialog::backdrop { background: #0d1b3370; }
   td { height: clamp(56px, 8.7vh, 70px); }
   footer { margin-top: 12px; }
 }
-@media (max-width: 1220px) {
+@media (max-width: 1330px) {
   .clock { display: none; }
 }
 @media (max-width: 1160px) {
@@ -261,8 +261,11 @@ dialog::backdrop { background: #0d1b3370; }
   .line-id i { width: 30px; height: 30px; }
   .line-id i svg { width: 18px; }
 }
-@media (min-width: 721px) and (max-width: 805px) {
+/* 메뉴 여섯 개와 데이터 상태가 겹치지 않게 아이콘을 숨긴다. */
+@media (min-width: 721px) and (max-width: 1000px) {
   nav a i { display: none; }
+}
+@media (min-width: 721px) and (max-width: 805px) {
   th, td { padding-inline: 5px; }
   .events td { font-size: 13px; }
   .badge { padding-inline: 10px; }
@@ -330,8 +333,10 @@ dialog::backdrop { background: #0d1b3370; }
   .events .badge { font-size: 12px; padding: 3px 7px; gap: 4px; }
   .event-value { display: block; color: var(--muted); }
 }
-@media (max-width: 440px) {
+@media (max-width: 520px) {
   nav a i { display: none; }
+}
+@media (max-width: 440px) {
   .card h2 { font-size: 12px; }
   .metric { font-size: 12px; }
   .metric strong { font-size: 23px; }

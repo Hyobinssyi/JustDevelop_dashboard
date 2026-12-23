@@ -52,6 +52,15 @@ test("오프라인 공정 이동, 자동 갱신과 일시 정지, 필터 및 모
       assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth), hash + " " + width);
     }
   }
+  // 메뉴와 데이터 상태는 어떤 너비에서도 겹치지 않는다.
+  for (const width of [450, 480, 730, 820, 930, 1000, 1010, 1230, 1280, 1340]) {
+    await p.setViewportSize({width, height:800});
+    assert.ok(await p.evaluate(() => {
+      const last = document.querySelector("nav a:last-child").getBoundingClientRect();
+      const meta = document.querySelector(".meta").getBoundingClientRect();
+      return document.body.scrollWidth <= innerWidth && (last.top >= meta.bottom || last.right + 8 <= meta.left);
+    }), "menu " + width);
+  }
   assert.equal(await p.textContent("#yield"), initial);
 });
 

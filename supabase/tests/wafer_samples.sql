@@ -4,7 +4,7 @@ SET LOCAL timezone = 'Asia/Seoul';
 DO $$
 DECLARE
   t timestamptz := '2040-01-01 00:00:00+00';
-  lot text := 'WF6-204001010000';
+  lot text;
   n integer;
 BEGIN
   IF has_function_privilege('anon','bandoche.tick_wafer_samples(timestamptz)','EXECUTE')
@@ -12,6 +12,8 @@ BEGIN
   THEN RAISE EXCEPTION '예약 작업 실행 권한 노출'; END IF;
   UPDATE bandoche.wafer_clock SET next_at = t;
   PERFORM bandoche.tick_wafer_samples(t);
+  -- 번호 표기(UTC 또는 한국 시간)는 설치한 SQL에 따라 다르다.
+  SELECT lot_id INTO STRICT lot FROM bandoche.process_runs WHERE equipment_id = 'SAW-01' AND started_at = t;
   PERFORM bandoche.tick_wafer_samples(t + interval '29 seconds');
   IF (SELECT next_at FROM bandoche.wafer_clock) <> t + interval '30 seconds'
   THEN RAISE EXCEPTION '같은 구간을 재실행함'; END IF;
