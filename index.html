@@ -8,6 +8,9 @@
   <link rel="stylesheet" href="style.css">
   <script src="ui/wafer.js" defer></script>
   <script src="ui/oxidation.js" defer></script>
+  <link rel="stylesheet" href="ui/manage.css">
+  <script src="ui/manage-data.js" defer></script>
+  <script src="ui/manage.js" defer></script>
   <script src="script.js" defer></script>
 </head>
 <body>
@@ -26,6 +29,7 @@
         <a href="#wafer"><i data-icon="wafer"></i>웨이퍼 제조</a>
         <a href="#oxidation"><i data-icon="layers"></i>산화</a>
         <a href="#alarms"><i data-icon="bell"></i>알람 이력</a>
+        <a href="#manage"><i data-icon="settings"></i>설비 관리</a>
       </nav>
       <div class="meta">
         <span class="simulation" role="status"><span class="dot"></span><span id="source">가상 데이터</span></span>
@@ -48,6 +52,7 @@
       <i data-icon="info"></i><span></span><button id="retry" class="btn" hidden>다시 시도</button>
     </div>
     <p id="recovery" role="status" hidden></p>
+    <div id="custom-view" hidden></div>
     <section class="summary" aria-label="주요 지표"></section>
     <section class="panel" aria-labelledby="panel-title">
       <div class="panel-head">

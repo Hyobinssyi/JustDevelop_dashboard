@@ -69,7 +69,7 @@ test("느린 응답이 공정 화면을 덮지 않고, 실패 시 이전 값과 
       if (fail) return route.fulfill({status:503, json:{error:"database_unavailable"}});
       return route.fulfill({json:{source:"supabase", samples:[sample]}});
     }
-    if (["index.html","script.js","style.css","ui/wafer.js","ui/oxidation.js"].includes(asset)) {
+    if (["index.html","script.js","style.css"].includes(asset) || asset.startsWith("ui/")) {
       return route.fulfill({path:path.join("dist", asset)});
     }
     await route.abort();

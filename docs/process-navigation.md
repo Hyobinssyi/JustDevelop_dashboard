@@ -8,6 +8,7 @@
 | 웨이퍼 제조 | `#wafer` | [웨이퍼 예시](../ui/wafer.js) | [#8](https://github.com/Hyobinssyi/JustDevelop_dashboard/issues/8) |
 | 산화 | `#oxidation` | [건식 산화 예시](../ui/oxidation.js) | 공정 1 간이 검사 이후 [#12](https://github.com/Hyobinssyi/JustDevelop_dashboard/issues/12) |
 | 알람 이력 | `#alarms` | 기존 4개 라인에서 계산한 알람 | 공정 예시와 분리 |
+| 설비 관리 | `#manage` | `/api/processes`의 설비와 기준값. 연결할 수 없으면 기준 문서의 값 | [#9](https://github.com/Hyobinssyi/JustDevelop_dashboard/issues/9), 산화는 [#13](https://github.com/Hyobinssyi/JustDevelop_dashboard/issues/13) |
 
 ## 화면 확장
 
