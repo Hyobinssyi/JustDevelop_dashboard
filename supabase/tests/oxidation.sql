@@ -68,6 +68,16 @@ BEGIN
      OR bandoche.save_oxidation_equipment('SAW-01', '변경 불가', '')
   THEN RAISE EXCEPTION '설비 저장 범위 오류'; END IF;
 
+  -- #22: 검사를 통과한 웨이퍼만 같은 LOT ID로 투입한다. 위험 웨이퍼 1장은 빠진다.
+  INSERT INTO bandoche.process_runs (equipment_id, lot_id, started_at)
+    VALUES ('INS-01', 'QA-WLOT', t - interval '40 minutes') RETURNING run_id INTO job;
+  INSERT INTO bandoche.run_wafers (run_id, wafer_id, lot_id)
+    SELECT job, 'QA-WLOT-' || i, 'QA-WLOT' FROM generate_series(1, 4) i;
+  INSERT INTO bandoche.measurements (run_id, equipment_id, measured_at, stage, wafer_id, points_um, thickness_um, ttv_um)
+    SELECT job, 'INS-01', t - interval '40 minutes' + i * interval '30 seconds', 'inspect', 'QA-WLOT-' || i,
+      array_fill(um, ARRAY[5]), um, 0
+    FROM (SELECT i, CASE i WHEN 2 THEN 800 ELSE 775 END::numeric AS um FROM generate_series(1, 4) i) s;
+
   -- 생성기: 배치 하나(20시점)를 두 번 실행해도 중복이 없다.
   UPDATE bandoche.oxidation_sample_clock SET next_at = t;
   PERFORM bandoche.tick_oxidation_samples(t + interval '9 minutes 30 seconds');
@@ -75,7 +85,15 @@ BEGIN
   PERFORM bandoche.tick_oxidation_samples(t + interval '9 minutes 30 seconds');
   SELECT count(*) INTO n FROM bandoche.measurements m JOIN bandoche.process_runs r USING (run_id)
     WHERE r.batch_id LIKE 'OX10-%-204001010000';
-  IF n <> 46 THEN RAISE EXCEPTION '생성 수 오류 %', n; END IF;
+  IF n <> 23 THEN RAISE EXCEPTION '생성 수 오류 %', n; END IF;
+  IF (SELECT string_agg(w.wafer_id, ',' ORDER BY w.wafer_id) FROM bandoche.run_wafers w
+      JOIN bandoche.process_runs r USING (run_id) WHERE r.batch_id LIKE 'OX10-%-204001010000' AND w.lot_id = 'QA-WLOT')
+     IS DISTINCT FROM 'QA-WLOT-1,QA-WLOT-3,QA-WLOT-4'
+  THEN RAISE EXCEPTION 'LOT 진입 오류'; END IF;
+  -- 다음 구간에는 새 LOT가 없으므로 같은 LOT를 다시 투입하지 않는다.
+  PERFORM bandoche.tick_oxidation_samples(t + interval '19 minutes 30 seconds');
+  IF (SELECT count(DISTINCT run_id) FROM bandoche.run_wafers WHERE lot_id = 'QA-WLOT') <> 2
+  THEN RAISE EXCEPTION 'LOT 중복 투입'; END IF;
 
   PERFORM bandoche.prune_oxidation_samples(t + interval '91 days');
   IF EXISTS (SELECT 1 FROM bandoche.process_runs WHERE batch_id LIKE 'OX10-%')

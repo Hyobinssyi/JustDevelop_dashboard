@@ -245,8 +245,18 @@ function renderDashboard() {
   $("#message").textContent = `${$("#source").textContent}. ${status}`;
 }
 
+// 종합 현황의 공정 카드. 저장 데이터가 있는 서버 화면에서만 보인다.
+function renderProcessCards() {
+  const element = $("#overview-processes");
+  element.hidden = !hosted || Boolean(page || custom || historyView);
+  if (element.hidden) return;
+  waferPage.card(element.children[0]);
+  oxidationPage.card(element.children[1]);
+}
+
 async function refresh() {
   if (custom) return;
+  renderProcessCards();
   if (live()) {
     const target = page;
     await target.load();
@@ -459,6 +469,7 @@ function switchView() {
   $(".table-scroll").scrollLeft = 0;
   $("main").classList.toggle("custom", Boolean(custom));
   $("#custom-view").hidden = !custom;
+  renderProcessCards();
   if (custom) {
     $("#current-status").textContent = "";
     custom.open($("#custom-view"));

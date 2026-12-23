@@ -17,6 +17,19 @@ test("공정 이력 조회는 시간대와 설비 필터를 변환하고 값은 
   assert.deepEqual(await readProcessData(db, options), []);
 });
 
+test("LOT 흐름 조회는 건수만 제한하고 기간 조건은 거부한다", async () => {
+  const db = {async query(sql, args) {
+    assert.ok(sql.includes("'stopped'"));
+    assert.deepEqual(args, ["oxidation", null, 20, null]);
+    return {rows: []};
+  }};
+  await readProcessData(db, parseQuery({view:"lots", process:"oxidation", limit:"20"}));
+  assert.equal(parseQuery({view:"lots", from:"2026-12-23T01:00:00Z"}), null);
+  assert.equal(parseQuery({view:"lots", lot_id:"WF6-204001010000"}).lot, "WF6-204001010000");
+  assert.equal(parseQuery({view:"history", lot_id:"WF6-204001010000"}), null);
+  assert.equal(parseQuery({view:"lots", lot_id:"a b"}), null);
+});
+
 test("유효하지 않은 조회 조건과 중복 인자를 거부한다", () => {
   for (const query of [
     {view:"unknown"}, {process:"etch"}, {view:["alarms","latest"]}, {limit:"1"},

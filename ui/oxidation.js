@@ -8,11 +8,13 @@ const oxidationPage = (() => {
   const STAGE = {heat: "승온", hold: "산화", cool: "냉각", oxide: "검사 완료", uniformity: "검사 완료"};
   const LEVEL = {normal: "정상", warning: "주의", danger: "위험", pending: "판정 대기"};
   const RANK = {normal: 0, pending: 0, warning: 1, danger: 2};
+  const FLOW = {running: ["pending", "진행 중"], passed: ["normal", "통과"], stopped: ["danger", "중지"], hold: ["warning", "판정 대기"]};
 
   let equipment = [];
   let criteria = [];
   let alarms = [];
   let batches = [];
+  let lots = [];
   let latest = new Map();
   let furnace = "FUR-01";
   let method = "dry";
@@ -26,6 +28,10 @@ const oxidationPage = (() => {
   const clock = (at) => at ? new Date(at).toLocaleTimeString("ko-KR", {hour12: false}) : "—";
   const fixed = (value, digits = 1) => Number.isFinite(value) ? value.toFixed(digits) : "—";
   const worst = (levels) => levels.reduce((a, b) => RANK[b] > RANK[a] ? b : a, "normal");
+
+  const flow = (status) => `<span class="ox-level ox-${FLOW[status][0]}">${FLOW[status][1]}</span>`;
+  const reasonText = (r) => `${METRIC[r.metric] || r.metric}${r.position ? ` (${POSITION[r.position]})` : ""} ` +
+    `${fixed(r.value, 2)} ${r.unit} · 기준 ${r.target === null ? "" : `${r.target} ${r.unit} ±`}${r.warning_limit} ${r.limit_unit} (v${r.version})`;
 
   // API 이력(최신순)을 배치별로 묶는다.
   function group(items) {
@@ -76,8 +82,9 @@ const oxidationPage = (() => {
     const target = furnace;
     try {
       const query = `/api/processes?equipment_id=${encodeURIComponent(target)}`;
-      const [settings, history, alarmList, ...others] = await Promise.all([
+      const [settings, history, alarmList, lotList, ...others] = await Promise.all([
         get("/api/oxidation"), get(query + "&view=history&limit=500"), get(query + "&view=alarms&limit=50"),
+        get(query + "&view=lots&limit=30"),
         get("/api/processes?view=latest&process=oxidation")
       ]);
       if (mine !== request) return;
@@ -85,6 +92,7 @@ const oxidationPage = (() => {
       criteria = settings.criteria;
       batches = group(history.items);
       alarms = alarmList.items;
+      lots = lotList.items;
       latest = new Map(others[0].items.map((item) => [item.equipment_id, item]));
       updateRows();
       page.status = {state: "online", label: "Supabase · 가상 데이터",
@@ -147,6 +155,9 @@ const oxidationPage = (() => {
         <article class="ox-box"><h2>확산로 온도</h2><div data-part="temperature"></div></article>
         <article class="ox-box"><h2>위치별 산화막 두께</h2><div data-part="positions"></div></article>
       </div>
+      <article class="ox-box"><h2>LOT 흐름</h2><div class="ox-scroll" tabindex="0"><table>
+        <thead><tr><th>LOT</th><th>투입 시각</th><th>웨이퍼</th><th>상태</th><th>중지 시각</th><th>중지 근거</th></tr></thead>
+        <tbody data-part="lots"></tbody></table></div></article>
       <article class="ox-box"><h2>위치별 비교와 불량 이력</h2><div class="ox-scroll" tabindex="0"><table>
         <thead><tr><th>배치</th><th>입구 (nm)</th><th>중앙 (nm)</th><th>출구 (nm)</th><th>비균일도</th><th>판정</th></tr></thead>
         <tbody data-part="batches"></tbody></table></div></article>
@@ -194,6 +205,7 @@ const oxidationPage = (() => {
         page.rows = [];
         batches = [];
         alarms = [];
+        lots = [];
         root.querySelector('[data-form="equipment"]').reset();
         renderDashboard();
         refresh();
@@ -249,6 +261,10 @@ const oxidationPage = (() => {
       button.setAttribute("aria-pressed", String(button.dataset.method === method)));
     part("temperature").innerHTML = temperatureChart();
     part("positions").innerHTML = positionChart();
+    part("lots").innerHTML = lots.map((l) => `<tr><td>${esc(l.lot_id)}</td><td>${clock(l.started_at)}</td><td>${l.wafers}장</td>
+      <td>${flow(l.status)}</td><td>${l.reasons ? clock(l.reasons[0].measured_at) : "—"}</td>
+      <td>${l.reasons ? l.reasons.map((r) => esc(reasonText(r))).join("<br>") : "—"}</td></tr>`).join("")
+      || '<tr><td colspan="6">산화에 투입된 LOT가 없습니다.</td></tr>';
     part("batches").innerHTML = batches.filter((b) => b.method === method && complete(b)).map((b) => {
       const levels = [b.nonuniformity.level, ...Object.values(b.positions).map((p) => p.level)];
       return `<tr><td>${esc(b.id)}</td>
@@ -275,8 +291,24 @@ const oxidationPage = (() => {
     }
   }
 
-  const page = {
-    title: "산화 공정",
+  // 종합 현황의 산화 카드(#22). 상세 화면과 같은 lots 조회를 쓴다.
+  async function card(element) {
+    try {
+      const {items} = await get("/api/processes?view=lots&process=oxidation&limit=20");
+      const last = items[0];
+      const stopped = items.find((l) => l.status === "stopped");
+      const value = (label, number, unit, digits) => `<div><dt>${label}</dt><dd>${fixed(number, digits)} ${unit}</dd></div>`;
+      element.innerHTML = `<a class="ox-box ox-card" href="#oxidation"><h2>산화 ${last ? flow(last.status) : ""}</h2>` +
+        (last ? `<p class="ox-note">${esc(last.lot_id)} · ${METHOD[last.method]} · ${clock(last.started_at)} 투입</p>
+          <dl>${value("유지 최고 온도", last.max_temp_c, "°C", 1)}${value("중앙 막 두께", last.middle_nm, "nm", 1)}${value("비균일도", last.nonuniformity_pct, "%", 2)}</dl>
+          <p class="ox-note">${stopped ? `최근 중지 ${esc(stopped.lot_id)} · ${esc(reasonText(stopped.reasons[0]))}` : "최근 중지된 LOT가 없습니다."}</p>`
+          : '<p class="ox-note">산화에 투입된 LOT가 없습니다.</p>') + "</a>";
+    } catch {
+      element.innerHTML = '<p class="ox-box ox-note">산화 데이터를 가져오지 못했습니다.</p>';
+    }
+  }
+
+  const page = {    title: "산화 공정",
     panel: "산화 배치 기록",
     columns: [
       {key:"furnace_temp_c", label:"유지 최고 온도", unit:"°C", icon:"temp"},
@@ -293,7 +325,8 @@ const oxidationPage = (() => {
     rows: [],
     status: {state: "pending", label: "연결 중", message: "산화 데이터를 불러오는 중입니다."},
     load,
-    render
+    render,
+    card
   };
   return page;
 })();

@@ -254,6 +254,31 @@ const waferPage = (() => {
       <p class="detail-note">현재 적용 중인 시연용 기준입니다. 이전 검사는 검사 당시 기준으로 판정했습니다. 두께는 5점 평균, TTV는 최대와 최소의 차이입니다. 위험인 웨이퍼를 불량으로 집계합니다.</p>`;
   }
 
+  // 종합 현황의 웨이퍼 카드(#22). 검사가 끝난 LOT의 통과·중지를 보여 준다.
+  async function card(element) {
+    const flow = {running: ["pending", "진행 중"], passed: ["normal", "통과"], stopped: ["danger", "중지"], hold: ["warning", "판정 대기"]};
+    const badgeOf = (status) => `<span class="ox-level ox-${flow[status][0]}">${flow[status][1]}</span>`;
+    const names = {thickness_um: "기판 두께", ttv_um: "두께 편차"};
+    try {
+      const response = await fetch("/api/processes?view=lots&process=wafer&limit=20", {cache: "no-store", signal: AbortSignal.timeout(12000)});
+      const data = await response.json();
+      if (!response.ok || data.source !== "supabase") throw new Error("unavailable");
+      const last = data.items[0];
+      const stopped = data.items.find((l) => l.status === "stopped");
+      const reason = stopped?.reasons?.[0];
+      const value = (label, number, unit) => `<div><dt>${label}</dt><dd>${Number.isFinite(number) ? number.toFixed(1) : "—"} ${unit}</dd></div>`;
+      const safe = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+      element.innerHTML = `<a class="ox-box ox-card" href="#wafer"><h2>웨이퍼 제조 ${last ? badgeOf(last.status) : ""}</h2>` +
+        (last ? `<p class="ox-note">${safe(last.lot_id)} · 검사 ${last.wafers}장 중 통과 ${last.passed}장</p>
+          <dl>${value("평균 두께", last.thickness_um, "µm")}${value("최대 두께 편차", last.ttv_um, "µm")}</dl>
+          <p class="ox-note">${stopped ? `최근 중지 ${safe(stopped.lot_id)} · 통과 ${stopped.passed}장` +
+            (reason ? ` · ${names[reason.metric] || safe(reason.metric)} ${reason.value} ${safe(reason.unit)} (v${reason.version})` : "") : "최근 중지된 LOT가 없습니다."}</p>`
+          : '<p class="ox-note">검사한 LOT가 없습니다.</p>') + "</a>";
+    } catch {
+      element.innerHTML = '<p class="ox-box ox-note">웨이퍼 데이터를 가져오지 못했습니다.</p>';
+    }
+  }
+
   const page = {
     title: "웨이퍼 제조",
     panel: "웨이퍼 검사 기록",
@@ -266,7 +291,7 @@ const waferPage = (() => {
     pending: true,
     rows: [],
     status: {state: "pending", label: "연결 중", message: "웨이퍼 데이터를 불러오는 중입니다."},
-    load, sample, render, detail, criteria
+    load, sample, render, detail, criteria, card
   };
   return page;
 })();
