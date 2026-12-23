@@ -24,7 +24,7 @@ for (const file of [
   "index.html", "style.css", "script.js", "ui/trend.css", "ui/trend.js",
   "ui/wafer.css", "ui/wafer-data.js", "ui/wafer.js", "ui/wafer-map.js",
   "ui/oxidation.css", "ui/oxidation.js", "ui/flow.css", "ui/flow.js",
-   "ui/manage.css", "ui/manage-data.js", "ui/manage.js"
+  "ui/manage.css", "ui/manage-data.js", "ui/manage.js"
 ]) {
   copyFileSync(file, "dist/" + file);
 }

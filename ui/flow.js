@@ -100,8 +100,7 @@ const flowPage = (() => {
     }).join("")}</span>`;
   }
 
-  function lotList() {
-    const shown = lots.filter(matches);
+  function lotList(shown) {
     if (!shown.length) return '<p class="ox-note">해당하는 LOT가 없습니다.</p>';
     return shown.map((lot) => `<button class="flow-lot" data-lot="${esc(lot.id)}" aria-pressed="${lot.id === picked}">
       <span class="flow-lot-head"><b>${esc(lot.id)}</b>${chip(lot.state)}</span>${track(lot)}</button>`).join("");
@@ -125,7 +124,7 @@ const flowPage = (() => {
   // points: {value, level?, title}. range가 있으면 정상 구간과 주의 한계를 함께 그린다.
   function chart(name, points, unit, range) {
     if (!points.length) return '<p class="ox-note">아직 측정값이 없습니다.</p>';
-    const W = 520, H = 210, L = 46, R = 12, T = 12, B = 24;
+    const W = 520, H = 210, L = 60, R = 12, T = 12, B = 24;
     const values = points.map((p) => p.value);
     if (range) values.push(range.target - range.warning_limit, range.target + range.warning_limit);
     const pad = (Math.max(...values) - Math.min(...values)) * 0.12 || 1;
@@ -159,7 +158,7 @@ const flowPage = (() => {
       title: `${lot_id} · ${LEVEL[i.level]}`}));
     const signals = condition.filter((row) => Number.isFinite(row[info.key])).map((row) => ({value: row[info.key],
       label: `${row.elapsed_s}초`, title: `${row.lot_id} · 시작 ${row.elapsed_s}초 후`}));
-    return `<h2>공정별 측정</h2><div class="flow-tabs" role="group" aria-label="공정 선택">${BACK.map(({id, name}) =>
+    return `<h2>${icon("trend", 19)}공정별 측정</h2><div class="flow-tabs" role="group" aria-label="공정 선택">${BACK.map(({id, name}) =>
         `<button class="btn" data-step="${id}" aria-pressed="${id === step}">${name}</button>`).join("")}</div>
       <div class="flow-charts"><div><h3>${info.metric}${range ? ` <small>${esc(range.unit)} · 정상 ${range.target} ±${range.normal_limit}, 주의 ±${range.warning_limit}까지</small>` : ""}</h3>
         ${chart(info.name + " " + info.metric, inspections, range?.unit || "", range)}</div>
@@ -169,20 +168,27 @@ const flowPage = (() => {
   }
 
   function render() {
-    if (!root) return;
+    // 설비 관리와 #custom-view를 함께 쓰므로 이전 화면의 응답은 표시하지 않는다.
+    if (!root || location.hash !== "#flow") return;
+    const [state, label] = !hosted ? ["preview", "로컬 시연"]
+      : failed ? ["offline", items ? "이전 LOT 기록" : "연결 실패"]
+      : items ? ["online", "Supabase · 가상 데이터"] : ["pending", "연결 중"];
+    $(".simulation").dataset.state = state;
+    $("#source").textContent = label;
     if (!hosted) {
       root.innerHTML = '<p class="manage-notice">LOT 추적은 배포된 주소에서 볼 수 있습니다. 파일로 연 화면에는 저장된 LOT 기록이 없습니다.</p>';
       return;
     }
     const focus = document.activeElement?.closest?.("#custom-view button")?.dataset;
     const top = root.querySelector(".flow-list")?.scrollTop ?? 0;
-    if (!lots.some(({id}) => id === picked)) picked = (lots.find(({last}) => last !== "wafer") || lots[0])?.id ?? null;
+    const visible = lots.filter(matches);
+    if (!visible.some(({id}) => id === picked)) picked = (visible.find(({last}) => last !== "wafer") || visible[0])?.id ?? null;
     const notice = failed ? `<p class="manage-notice" data-state="offline" role="status">${items ? "새 데이터를 가져오지 못해 이전 기록을 표시합니다." : "LOT 기록을 가져오지 못했습니다."}<button class="btn" data-retry>다시 시도</button></p>` : "";
     root.innerHTML = notice + (!items ? (failed ? "" : '<p class="manage-notice" role="status">LOT 기록을 불러오는 중입니다.</p>') : `<div class="flow-grid">
-        <section class="panel box"><h2>LOT 목록</h2><div class="flow-tabs" role="group" aria-label="LOT 상태">${FILTERS.map(([id, label]) =>
+        <section class="panel box"><h2>${icon("layers", 19)}LOT 목록</h2><div class="flow-tabs" role="group" aria-label="LOT 상태">${FILTERS.map(([id, label]) =>
           `<button class="btn" data-filter-lot="${id}" aria-pressed="${id === filter}">${label}</button>`).join("")}</div>
-          <div class="flow-list">${lotList()}</div></section>
-        <section class="panel box" aria-live="polite">${lotDetail() || '<p class="ox-note">아직 LOT 기록이 없습니다.</p>'}</section></div>
+          <div class="flow-list">${lotList(visible)}</div></section>
+        <section class="panel box" aria-live="polite">${lotDetail() || '<p class="ox-note">표시할 LOT 기록이 없습니다.</p>'}</section></div>
       <section class="panel box">${processView()}</section>
       <p class="caution">모든 값은 가상 시연용입니다. 30초마다 저장된 기록을 다시 읽습니다.</p>`);
     if (root.querySelector(".flow-list")) root.querySelector(".flow-list").scrollTop = top;

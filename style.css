@@ -361,9 +361,10 @@ dialog::backdrop { background: #050511b8; backdrop-filter:blur(5px); }
 
 /* 공정 상세 영역 */
 #process-detail { display: grid; gap: 16px; margin-top: 16px; }
-#overview-processes { display:grid; gap:18px; grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:18px; }
-#overview-processes > div { min-width:0; }
-@media (max-width:780px) { #overview-processes { grid-template-columns:1fr; gap:12px; } }
+#overview-processes { display: grid; gap: 16px; grid-template-columns: repeat(3,minmax(0,1fr)); margin-bottom: 18px; }
+#overview-processes > div { min-width: 0; }
+@media (max-width: 1120px) { #overview-processes { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 740px) { #overview-processes { grid-template-columns: 1fr; gap: 12px; } }
 
 .card h2 i svg { width: 70%; }
 .card:has(.pick-trend:hover), .card:has(.pick-trend[aria-pressed=true]) { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
@@ -398,6 +399,7 @@ dialog::backdrop { background: #050511b8; backdrop-filter:blur(5px); }
   .card { overflow: hidden; }
   .card h2 { white-space: nowrap; gap: 5px; }
   nav a { font-size: clamp(11px, 3vw, 14px); }
+  nav a i { display: none; }
   .counts { gap: 6px; }
   .counts span { font-size: 10px; }
   .comparison, .comparison span { white-space: nowrap; }
@@ -410,7 +412,7 @@ dialog::backdrop { background: #050511b8; backdrop-filter:blur(5px); }
   .detail-row { font-size: 13px; gap: 6px; }
 }
 @media (max-width: 540px) {
-  nav a i, .card h2 i { display: none; }
+  .card h2 i { display: none; }
   .headline { flex-direction: column; align-items: flex-start; }
   .actions { width: 100%; justify-content: space-between; }
   .actions .btn { width: auto; padding-inline: 10px; }
@@ -420,6 +422,11 @@ dialog::backdrop { background: #050511b8; backdrop-filter:blur(5px); }
   .summary { gap: 6px; }
   .comparison:not(.counts) { font-size: 0; }
   .comparison span { font-size: 11px; }
+}
+@media (max-width: 460px) {
+  nav { display: grid; grid-template-columns: repeat(3, 1fr); height: 78px; }
+  nav a { font-size: 13px; justify-content: center; }
+  nav a i { display: inline-flex; }
 }
 @media (max-width: 370px) {
   .filters button { font-size: 11px; }

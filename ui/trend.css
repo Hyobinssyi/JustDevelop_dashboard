@@ -90,7 +90,7 @@
 .trend-key { border-top: 1px solid var(--line); padding-top: 12px; gap: 19px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
 .trend-key span, .trend-key button { gap: 7px; }
 .trend-key i { width: 17px; height: 2px; border-radius: 1px; background: var(--series); }
-.trend-key [data-pref=average] i { background: #67d8eb; }
+.trend-key [data-pref=average] i { background: var(--average); }
 .trend-key [data-pref=goal] i { background: none; height: 0; border-top: 2px dashed #9895ad; }
 .trend-key [aria-pressed=false] { text-decoration: line-through; opacity: .72; }
 .trend-key button:hover { color: white; }

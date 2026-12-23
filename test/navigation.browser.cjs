@@ -55,6 +55,60 @@ test("오프라인 공정 이동, 자동 갱신과 일시 정지, 필터 및 모
   assert.equal(await p.textContent("#yield"), initial);
 });
 
+test("종합 차트의 지표, 구간, 이동평균, 확대와 CSV 내보내기", async t => {
+  const p = await openPage(t);
+  await p.goto(pathToFileURL(path.resolve("dist/index.html")).href);
+  await p.click('[data-series="temperature"]');
+  assert.equal(await p.inputValue(".trend-select select"), "temperature");
+  await p.click('.trend-ranges [data-range="10"]');
+  await p.click('.trend-key [data-pref="average"]');
+  await p.click(".trend-expand");
+  assert.ok(await p.isVisible("body.trend-open .trend-large"));
+  await p.selectOption(".trend-select select", "yield");
+  await p.press(".trend-area", "ArrowLeft");
+  assert.match(await p.innerText(".trend-tip:visible"), /%/);
+  await p.click("#analysis .trend-expand");
+  await p.click(".trend-expand");
+  await p.keyboard.press("Escape");
+  assert.ok(await p.isHidden(".trend-large"));
+  assert.equal(await p.getAttribute('[data-range="10"]', "aria-pressed"), "true");
+  assert.equal(await p.getAttribute('[data-pref="average"]', "aria-pressed"), "false");
+  const [download] = await Promise.all([p.waitForEvent("download"), p.click("#download")]);
+  assert.match(download.suggestedFilename(), /^FabScope_.*\.csv$/);
+  assert.equal(await download.failure(), null);
+});
+
+test("웨이퍼 맵에서 고른 위치와 검사 ID를 유지하고 산화 배치별 측정값을 조회한다", async t => {
+  const p = await openPage(t);
+  await p.clock.setFixedTime(new Date("2026-12-23T09:45:00Z"));
+  await p.goto(pathToFileURL(path.resolve("dist/index.html")).href);
+  const latest = await p.textContent(".wm-id");
+  await p.click(".wm-prev");
+  const previous = await p.textContent(".wm-id");
+  assert.notEqual(previous, latest);
+  await p.press('.wm-point[data-pos="1"]', "Enter");
+  await p.waitForSelector(".wm-trend");
+  assert.equal(await p.textContent(".wm-id"), previous);
+  assert.equal(await p.inputValue(".trend-select select"), "1");
+  assert.equal(await p.locator(".wm-mini").count(), 5);
+  await p.click('.wm-mini[data-pos="4"]');
+  assert.equal(await p.inputValue(".trend-select select"), "4");
+  await p.click(".wm-latest");
+  assert.equal(await p.textContent(".wm-id"), latest);
+  await p.click(".wm-reset");
+  assert.equal(await p.inputValue(".trend-select select"), "thickness_um");
+  await p.click('[data-pref="goal"]');
+  assert.equal(await p.getAttribute('[data-pref="goal"]', "aria-pressed"), "false");
+  await navigate(p, "oxidation");
+  const batch = await p.textContent(".ox-picker time");
+  await p.click(".ox-picker button:first-child");
+  assert.notEqual(await p.textContent(".ox-picker time"), batch);
+  await p.click(".ox-picker button:last-child");
+  assert.equal(await p.textContent(".ox-picker time"), batch);
+  await p.selectOption(".trend-select select", "nonuniformity_pct");
+  assert.match(await p.textContent(".trend-quote strong"), /%/);
+});
+
 test("느린 응답이 공정 화면을 덮지 않고, 실패 시 이전 값과 재시도를 제공한다", async t => {
   const p = await openPage(t);
   const release = Promise.withResolvers();
@@ -171,5 +225,6 @@ test("웨이퍼 화면은 DB 값을 표시하고 실패해도 마지막 값을 �
   await navigate(p, "oxidation");
   await p.waitForSelector('.simulation[data-state="offline"]');
   assert.ok(await p.isHidden("#process-view"));
+  assert.ok(await p.isHidden("main > .panel"));
   assert.ok(await p.isVisible("#process-detail"));
 });

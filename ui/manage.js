@@ -227,6 +227,7 @@ const managePage = (() => {
     if (view !== container) {
       view = container;
       view.addEventListener("click", event => {
+        if (custom !== api) return;
         const button = event.target.closest("button");
         if (!button) return;
         if (button.dataset.machine) { selected = button.dataset.machine; render(); }

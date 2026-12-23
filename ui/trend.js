@@ -89,6 +89,8 @@ window.FabTrend = (() => {
     const active = root.contains(document.activeElement) ? document.activeElement.dataset.pref : null;
     root.classList.add("trend-panel");
     root.style.setProperty("--series", color);
+    const tint = config.averageColor || "#67d8eb";
+    root.style.setProperty("--average", tint);
     root.innerHTML = `
       <div class="trend-header">
         <label class="trend-select">${svg("signal", 21)}<span>${escape(title)}</span>
@@ -138,14 +140,14 @@ window.FabTrend = (() => {
     if (active || expanded) (get(`[data-pref="${active}"]`) || current.button).focus({preventScroll: true});
     if (!valid.length) return;
     const area = get(".trend-area");
-    const draw = () => plot(area, {points, recent, start, times, pref, color, target, digits, windowSize,
+    const draw = () => plot(area, {points, recent, start, times, pref, color, tint, target, digits, windowSize,
       fmt, fmtTime, onSelect: config.onSelect, unit});
     draw();
     observer = new ResizeObserver(draw);
     observer.observe(area);
   }
 
-  function plot(area, {points, recent, start, times, pref, color, target, digits, windowSize, fmt, fmtTime, onSelect, unit}) {
+  function plot(area, {points, recent, start, times, pref, color, tint, target, digits, windowSize, fmt, fmtTime, onSelect, unit}) {
     const w = area.clientWidth, h = area.clientHeight;
     if (w < 120 || h < 70) return;
     const svg = area.querySelector("svg"), tip = area.querySelector(".trend-tip");
@@ -163,7 +165,6 @@ window.FabTrend = (() => {
     const elapsed = dates[n] - dates[0];
     const x = i => elapsed ? left + (tx - left) * (dates[i] - dates[0]) / elapsed : tx;
     const y = v => top + (bottom - top) * (upper - v) / (upper - lower);
-    const tint = "#67d8eb";
     const marker = (px, py) => `<circle cx="${px}" cy="${py}" r="10" fill="${color}" opacity=".18"/>
       <circle cx="${px}" cy="${py}" r="4.7" fill="${color}" stroke="#f0edff" stroke-width="1.7"/>`;
 

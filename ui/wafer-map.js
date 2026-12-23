@@ -4,7 +4,7 @@
 const waferAnalysis = (() => {
   const positions = [
     {name: "중앙", color: "#b298ff", x: 0, y: 0, tx: 0, ty: 27},
-    {name: "상단", color: "#56ded0", x: 0, y: -82, tx: 0, ty: -120},
+    {name: "상단", color: "#56ded0", averageColor: "#c0aaff", x: 0, y: -82, tx: 0, ty: -120},
     {name: "하단", color: "#6aa9ff", x: 0, y: 82, tx: 0, ty: 116},
     {name: "좌측", color: "#ffa98e", x: -83, y: 0, tx: -158, ty: 0},
     {name: "우측", color: "#ed90cf", x: 83, y: 0, tx: 158, ty: 0}
@@ -253,7 +253,7 @@ const waferAnalysis = (() => {
       const values = history.map(row => position ? pointValue(row, metric) : row[metric] ?? null);
       window.FabTrend.render(chart, {
         scope: "wafer", title, unit: "µm", digits: 2, values, times, target, level,
-        color: position?.color ?? "#b298ff", metric, options, onMetric: change,
+        color: position?.color, averageColor: position?.averageColor, metric, options, onMetric: change,
         selected, onSelect: navigate
       });
       showMap(root.querySelector(".wm-map"), history, selected, navigate, choose, false);

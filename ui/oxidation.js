@@ -214,11 +214,15 @@ const oxidationPage = (() => {
         selectedAt = null;
         method = button.dataset.method;
         updateRows();
+        if (page.status.state === "online") {
+          page.status.message = page.rows.length ? "" : "검사가 끝난 배치가 아직 없습니다. 측정 대기 중입니다.";
+        }
         renderDashboard();
       } else if (button.dataset.furnace !== furnace) {
         selectedAt = null;
         furnace = button.dataset.furnace;
         page.rows = [];
+        page.status = {state: "pending", label: "연결 중", message: "산화 데이터를 불러오는 중입니다."};
         batches = [];
         alarms = [];
         lots = [];
@@ -408,6 +412,7 @@ const oxidationPage = (() => {
     const options = page.columns.filter(({key}) => rows.some((row) => Number.isFinite(row[key])));
     const column = options.find(({key}) => key === analysisMetric) || options[0];
     if (!column) {
+      FabTrend.dispose();
       host.innerHTML = '<p class="ox-box ox-note">표시할 산화 측정값이 없습니다.</p>';
       return;
     }

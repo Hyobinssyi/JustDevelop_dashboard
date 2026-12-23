@@ -182,7 +182,7 @@ function renderFeedback() {
   $("#recovery").hidden = Boolean(page) || !$("#recovery").textContent;
   const empty = live() && !page.rows.length;
   $("#analysis").hidden = historyView || empty || (!page && state === "pending");
-  for (const selector of [".summary", ".panel", "footer"]) $(selector).hidden = empty || (!page && state === "pending");
+  for (const selector of [".summary", "main > .panel", "footer"]) $(selector).hidden = empty || (!page && state === "pending");
   // sample이 있는 공정은 표 위의 #process-view, 그 밖의 공정은 표 아래의 #process-detail에 그린다.
   $("#process-detail").hidden = !live() || Boolean(page.sample);
   for (const selector of ["#process-alert", "#process-view"]) $(selector).hidden = empty || !page?.sample;
@@ -404,7 +404,7 @@ function chart({key, unit, bars}, values) {
 function comparison(column, values) {
   if (values.length === 1) return "<span>첫 측정</span>";
   if (!values.slice(-2).every(Number.isFinite)) return "<span>직전 비교 불가</span>";
-  const diff = round(values.at(-1) - values.at(-2));
+  const diff = Number((values.at(-1) - values.at(-2)).toFixed(column.digits ?? 1));
   const direction = diff > 0 ? "up" : "down";
   const change = diff === 0 ? "<span>변동 없음</span>" :
     `<span class="change-${direction}">${icon(direction, 15)}<span class="sr-only">${diff > 0 ? "상승" : "하락"}</span>${Math.abs(diff).toFixed(column.digits ?? 1)}${column.changeUnit || column.unit}</span>`;
@@ -538,6 +538,7 @@ function switchView() {
   sortKey = "";
   if ($("dialog").open) $("dialog").close();
   const route = page || custom || historyView ? hash : "#overview";
+  if ($("main").dataset.view !== route.slice(1)) window.scrollTo(0, 0);
   $("main").dataset.view = route.slice(1);
   document.querySelectorAll("nav a").forEach(link => {
     if (link.hash === route) link.setAttribute("aria-current", "page");
@@ -551,17 +552,18 @@ function switchView() {
   $(".table-scroll").scrollLeft = 0;
   $("main").classList.toggle("custom", Boolean(custom));
   $("#custom-view").hidden = !custom;
-  renderProcessCards();
+  const due = at => $("#auto").checked && Date.now() - at >= interval;
+  const needsRefresh = !custom && (live() || (!page && hosted && (!lastRequest || due(lastRequest))));
+  if (!needsRefresh) renderProcessCards();
   if (custom) {
     $("#current-status").textContent = "";
     custom.open($("#custom-view"));
     return;
   }
-  const due = at => $("#auto").checked && Date.now() - at >= interval;
   if (page && !live() && (!exampleHistory.has(page) || due(processRows().at(-1).at))) refreshExample();
   if (!page && !hosted && due(latest().at)) simulate();
   renderDashboard();
-  if (live() || (!page && hosted && (!lastRequest || due(lastRequest)))) refresh();
+  if (needsRefresh) refresh();
 }
 
 function showDetail(title, html) {
