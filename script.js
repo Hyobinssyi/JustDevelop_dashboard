@@ -56,7 +56,7 @@ const overviewColumns = [
 ];
 const pages = new Map([["#wafer", waferPage], ["#oxidation", oxidationPage]]);
 // 측정값 표 대신 화면 전체를 직접 그리는 메뉴.
-const customPages = new Map([["#manage", managePage]]);
+const customPages = new Map([["#manage", managePage], ["#flow", flowPage]]);
 let page;
 let custom;
 const exampleHistory = new Map();
@@ -252,6 +252,7 @@ function renderProcessCards() {
   if (element.hidden) return;
   waferPage.card(element.children[0]);
   oxidationPage.card(element.children[1]);
+  flowPage.cards([...element.children].slice(2));
 }
 
 async function refresh() {

@@ -1,6 +1,6 @@
-# LOT 흐름: 웨이퍼 제조 → 산화 · #22
+# LOT 흐름: 웨이퍼 제조 → 산화 → 포토 → 식각 → 증착 → CMP · #22
 
-같은 LOT ID(`WF6-YYYYMMDDHHMI`)와 웨이퍼 번호가 웨이퍼 제조에서 산화까지 이어진다. 이 문서는 #22 중 두 공정만 다룬다. 포토·식각·증착·CMP는 포함하지 않는다. 수치와 규칙은 시연용이며 팀 검토가 필요하다.
+같은 LOT ID(`WF6-YYYYMMDDHHMI`)와 웨이퍼 번호가 웨이퍼 제조에서 CMP까지 이어진다. 수치와 규칙은 시연용이며 팀 검토가 필요하다.
 
 ## 진입·통과 조건
 
@@ -8,16 +8,33 @@
 | --- | --- | --- | --- |
 | 웨이퍼 제조 | 생성기가 30분마다 LOT(10장)를 시작 | 30분 구간이 끝났을 때 두께·TTV에 위험이 없는 웨이퍼가 3장 이상 | 통과 웨이퍼가 3장 미만 |
 | 산화 | 웨이퍼를 통과한 LOT. 통과한 웨이퍼만 투입하고 처음·가운데·끝 장을 검사 | 온도·위치별 두께·비균일도에 위험이 없음 | 위험 판정이 하나라도 있음 |
+| 포토·식각·증착·CMP | 앞 공정을 통과한 LOT. 산화에 실린 웨이퍼를 그대로 투입 | 대표 검사가 정상 또는 주의 | 대표 검사가 위험 |
 
 - 위험 웨이퍼는 LOT에서 빠진다. 주의는 통과한다.
 - 산화는 10분 배치마다 가장 오래 기다린 LOT 하나를 받는다. LOT가 30분마다 나오므로 대기 LOT가 없으면 확산로는 쉰다.
 - 시나리오는 LOT 시각으로 정해져 같은 입력이면 같은 결과가 나온다. LOT 5개 중 1개는 웨이퍼에서, 2개는 산화에서 중지되고 2개는 통과한다.
+- 산화를 통과한 2개 중 1개는 CMP까지 통과한다. 나머지 1개는 포토 → 식각 → 증착 → CMP 순서로 돌아가며 한 공정에서 중지된다.
+
+## 포토·식각·증착·CMP
+
+공정마다 5분이다. 30초 간격으로 장비 조건을 9번 기록하고 마지막에 LOT 대표 검사를 한 번 한다. 목표와의 차이로 판정하고 경계값은 낮은 등급에 포함한다. 장비 조건은 원인 추적용이라 판정하지 않는다.
+
+| 공정 | 설비 | 장비 조건 | 검사 항목 | 목표 | 정상 | 주의 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 포토 `photo` | PHO-01 | 노광량 `exposure_mj_cm2` | 선폭 `cd_nm` | 90 nm | ±4 | ±8 |
+| 식각 `etch` | ETC-01 | 고주파 전력 `rf_power_w` | 식각 깊이 `etch_depth_nm` | 300 nm | ±10 | ±20 |
+| 증착 `deposition` | DEP-01 | 챔버 온도 `chamber_temp_c` | 막 두께 `film_thickness_nm` | 500 nm | ±15 | ±30 |
+| CMP `cmp` | CMP-01 | 연마 압력 `polish_pressure_kpa` | 남은 막 두께 `remaining_thickness_nm` | 400 nm | ±15 | ±30 |
+
+- 앞 공정의 마지막 검사가 판정되지 않았거나 판정 대기가 있으면 다음 공정에 투입하지 않는다. 6시간 넘게 투입되지 않은 LOT는 더 이상 투입하지 않는다.
+- 판정에는 작업 시작 시각에 유효한 기준을 쓴다. 이 네 공정의 기준 수정 화면은 아직 없다.
+- 종합 현황 아래 표의 네 라인 수율·온도는 기존 `demo_samples` 값이다. LOT 기록과 섞지 않는다.
 
 ## 조회
 
 `GET /api/processes?view=lots` (`process`, `equipment_id`, `lot_id`, `limit` 선택)
 
-항목마다 `process`, `lot_id`, `status`(`running`, `passed`, `stopped`, `hold`), `stopped_at`, `reasons`(측정 항목, 값, 적용 기준과 버전, 측정 시각)를 돌려준다. 종합 현황의 웨이퍼·산화 카드와 산화 화면의 LOT 흐름 표가 같은 조회를 쓴다.
+항목마다 `process`, `lot_id`, `status`(`running`, `passed`, `stopped`, `hold`), `stopped_at`, `reasons`(측정 항목, 값, 적용 기준과 버전, 측정 시각)를 돌려준다. 포토~CMP는 통과한 LOT도 `inspection`에 검사값과 적용 기준을 담는다. 종합 현황의 공정 카드, 산화 화면의 LOT 흐름 표, LOT 추적 화면(`#flow`)이 같은 조회를 쓴다.
 
 ## 팀장 설치 순서
 
@@ -28,12 +45,23 @@ SQL Editor에서 아직 실행하지 않은 파일을 순서대로 한 번씩 �
 3. `20261223103000_wafer_admin.sql`
 4. `20261223110000_oxidation_lot_flow.sql`
 5. `20261223110500_wafer_lot_scenario.sql`
+6. `20261223120000_photo_to_cmp.sql`
 
 설치 뒤 생성 작업이 돌고 있는지는 다음으로 확인한다.
 
 ```sql
 SELECT j.jobname, d.status, d.start_time, d.return_message
 FROM cron.job_run_details d JOIN cron.job j USING (jobid)
-WHERE j.jobname IN ('fabscope-wafer-samples','fabscope-oxidation-samples')
+WHERE j.jobname IN ('fabscope-wafer-samples','fabscope-oxidation-samples','fabscope-lot-flow')
 ORDER BY d.start_time DESC LIMIT 10;
+```
+
+## 검증
+
+메모리 DB에서 하루치를 돌려 정상 LOT의 전 공정 통과, 공정별 중지, 재실행 결과 일치를 확인한다.
+
+```sh
+npm install --no-save --package-lock=false @electric-sql/pglite@0.6.4 playwright
+node --test test/lot-flow.pglite.cjs
+npm run build && node --test test/flow.browser.cjs
 ```

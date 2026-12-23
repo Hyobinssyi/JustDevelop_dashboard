@@ -1,0 +1,52 @@
+/* LOT 추적 화면 전용 (#22). 공통 색과 카드 모양은 style.css, ui/manage.css를 쓴다. */
+.flow-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 20px; align-items: start; }
+.flow-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
+.flow-tabs [aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: white; }
+.flow-list { display: grid; gap: 10px; max-height: 470px; overflow: auto; padding: 3px; }
+.flow-list .flow-lot { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; text-align: left; min-width: 0; }
+.flow-lot:hover { background: #f6f9fe; }
+.flow-lot[aria-pressed=true] { border-color: var(--blue); background: #f2f6ff; }
+.flow-lot-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; width: 100%; }
+.flow-track { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; }
+.flow-step { position: relative; display: grid; justify-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
+.flow-step + .flow-step::before { content: ""; position: absolute; top: 10px; right: calc(50% + 14px); left: calc(-50% + 14px); height: 2px; background: var(--line); }
+.flow-step i { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; font-style: normal; font-weight: 700; border: 2px solid #c5d0de; background: white; }
+.flow-step.none { color: var(--muted); }
+.flow-step.passed i { background: #006d5d; border-color: #006d5d; color: white; }
+.flow-step.stopped i { background: #b4232c; border-color: #b4232c; color: white; }
+.flow-step.stopped { color: #b4232c; font-weight: 700; }
+.flow-step.running i { border-color: var(--blue); color: var(--blue); }
+.flow-step.hold i { border-color: #8a4b00; color: #8a4b00; }
+.flow-stop { margin: 12px 0; padding: 12px 16px; border-radius: 10px; background: #fde7e9; color: #8d1720; }
+.flow-stop span { display: block; font-size: 14px; }
+.flow-scroll { overflow-x: auto; }
+#custom-view .flow-table { min-width: 560px; table-layout: auto; }
+#custom-view .flow-table :is(th, td) { width: auto; height: 46px; padding: 6px 10px; font-size: 14px; text-align: left; }
+.flow-none td { color: var(--muted); }
+.flow-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.flow-charts small { font-size: 13px; font-weight: 400; color: var(--muted); }
+.flow-plot { position: relative; margin-top: 8px; }
+.flow-plot svg { display: block; width: 100%; height: auto; }
+.flow-plot text { font-size: 12px; fill: var(--muted); }
+.flow-guide { stroke: #c5d0de; }
+.flow-guide.dash { stroke: #8a4b00; stroke-dasharray: 5 4; opacity: .6; }
+.flow-plot .mark { fill: var(--blue); stroke: white; stroke-width: 2; }
+.flow-plot .mark.warning { fill: #e0911d; }
+.flow-plot .mark.danger { fill: var(--red); }
+.flow-tip { position: absolute; z-index: 2; padding: 6px 10px; border-radius: 8px; background: #101e34; color: white; font-size: 12px; pointer-events: none; }
+.flow-tip b { display: block; font-size: 14px; }
+@media (max-width: 1000px) {
+  .flow-grid, .flow-charts { grid-template-columns: minmax(0, 1fr); }
+  .flow-grid { gap: 0; }
+  .flow-list { max-height: 330px; }
+}
+@media (max-width: 720px) {
+  /* 좁은 화면에서는 설비와 시작 시각을 빼고 측정 결과를 줄바꿈한다. */
+  #custom-view .flow-table { min-width: 0; white-space: normal; }
+  #custom-view .flow-table :is(th, td) { padding: 6px; }
+  #custom-view .flow-table :is(th, td):is(:nth-child(2), :nth-child(3)) { display: none; }
+  .flow-table :is(th:first-child, td:nth-child(4)) { white-space: nowrap; }
+  .flow-plot text { font-size: 17px; }
+}
+/* 메뉴가 여섯 개라 가장 좁은 화면에서는 글자를 줄인다. */
+@media (max-width: 365px) { nav a { font-size: 11.5px; padding: 0; letter-spacing: -.03em; } }

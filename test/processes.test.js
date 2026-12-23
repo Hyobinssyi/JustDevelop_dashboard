@@ -32,7 +32,7 @@ test("LOT 흐름 조회는 건수만 제한하고 기간 조건은 거부한다"
 
 test("유효하지 않은 조회 조건과 중복 인자를 거부한다", () => {
   for (const query of [
-    {view:"unknown"}, {process:"etch"}, {view:["alarms","latest"]}, {limit:"1"},
+    {view:"unknown"}, {process:"etching"}, {view:["alarms","latest"]}, {limit:"1"},
     {view:"history", limit:"501"}, {view:"history", limit:"0"},
     {view:"alarms", from:"2026-02-30T00:00:00Z"}, {view:"alarms", from:"2026-01-01"},
     {view:"history", from:"2026-12-23T01:00:00Z", to:"2026-12-23T01:00:00Z"},

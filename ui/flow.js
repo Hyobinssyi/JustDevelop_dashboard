@@ -1,0 +1,265 @@
+"use strict";
+
+// LOT 추적 (#22): 한 LOT가 여섯 공정을 지나는 과정과 멈춘 공정, 근거를 보여 준다.
+const flowPage = (() => {
+  const STEPS = [
+    {id: "wafer", name: "웨이퍼"}, {id: "oxidation", name: "산화"},
+    {id: "photo", name: "포토", metric: "선폭", condition: "노광량", key: "exposure_mj_cm2", unit: "mJ/cm²"},
+    {id: "etch", name: "식각", metric: "식각 깊이", condition: "고주파 전력", key: "rf_power_w", unit: "W"},
+    {id: "deposition", name: "증착", metric: "막 두께", condition: "챔버 온도", key: "chamber_temp_c", unit: "°C"},
+    {id: "cmp", name: "CMP", metric: "남은 막 두께", condition: "연마 압력", key: "polish_pressure_kpa", unit: "kPa"}
+  ];
+  const BACK = STEPS.slice(2);
+  const METRIC = {thickness_um: "기판 두께", ttv_um: "두께 편차", furnace_temp_c: "확산로 온도",
+    oxide_thickness_nm: "산화막 두께", nonuniformity_pct: "비균일도", cd_nm: "선폭", etch_depth_nm: "식각 깊이",
+    film_thickness_nm: "막 두께", remaining_thickness_nm: "남은 막 두께"};
+  const POSITION = {inlet: "입구", middle: "중앙", outlet: "출구"};
+  const STATUS = {running: ["pending", "진행 중"], passed: ["normal", "통과"], stopped: ["danger", "중지"],
+    hold: ["warning", "판정 대기"], waiting: ["pending", "다음 공정 대기"], done: ["normal", "전 공정 통과"], missed: ["pending", "미투입"]};
+  const LEVEL = {normal: "정상", warning: "주의", danger: "위험"};
+  const FILTERS = [["all", "전체"], ["active", "진행"], ["done", "완료"], ["stopped", "중지"]];
+  const URL = "/api/processes?view=lots&limit=200";
+  const WAIT_LIMIT = 6 * 3600000; // 생성기가 앞 공정을 되돌아보는 시간
+
+  let root;
+  let items = null;
+  let lots = [];
+  let picked = null;
+  let filter = "all";
+  let step = "photo";
+  let condition = [];
+  let failed = false;
+  let request = 0;
+
+  const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const clock = (iso) => iso ? new Date(iso).toLocaleString("ko-KR",
+    {timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false}) : "—";
+  const fixed = (value, digits = 1) => Number.isFinite(value) ? value.toFixed(digits) : "—";
+  const chip = (status) => `<span class="ox-level ox-${STATUS[status][0]}">${STATUS[status][1]}</span>`;
+  const rule = (r) => `${r.target === null ? "" : `${r.target} ${esc(r.unit)} ±`}${r.warning_limit} ${esc(r.limit_unit)} (v${r.version})`;
+  const reason = (r) => `${METRIC[r.metric] || esc(r.metric)}${r.position ? ` (${POSITION[r.position]})` : ""} ` +
+    `${fixed(r.value)} ${esc(r.unit)} · 한계 ${rule(r)}`;
+
+  // 공정별 행을 LOT별로 묶는다. 웨이퍼 기록이 없는 이전 산화 시연 배치는 뺀다.
+  function group(rows, now = Date.now()) {
+    const map = new Map();
+    for (const row of rows) {
+      if (!map.has(row.lot_id)) map.set(row.lot_id, {id: row.lot_id, steps: {}});
+      map.get(row.lot_id).steps[row.process] = row;
+    }
+    return [...map.values()].filter((lot) => lot.steps.wafer).map((lot) => {
+      const last = STEPS.findLast(({id}) => lot.steps[id]).id;
+      const {status, last_at} = lot.steps[last];
+      const state = status !== "passed" ? status : last === "cmp" ? "done"
+        : now - Date.parse(last_at) > WAIT_LIMIT ? "missed" : "waiting";
+      return {...lot, last, state, started_at: lot.steps.wafer.started_at};
+    }).sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at));
+  }
+  const matches = (lot) => filter === "all" || lot.state === filter ||
+    (filter === "active" && ["running", "waiting", "hold"].includes(lot.state));
+
+  async function get(url) {
+    const response = await fetch(url, {cache: "no-store", signal: AbortSignal.timeout(12000)});
+    const data = await response.json();
+    if (!response.ok || data.source !== "supabase") throw new Error("unavailable");
+    return data.items;
+  }
+
+  async function load() {
+    const mine = ++request;
+    if (!hosted) return render();
+    try {
+      const target = step;
+      const [rows, history] = await Promise.all([get(URL), get(`/api/processes?view=history&process=${target}&limit=10`)]);
+      if (mine !== request) return;
+      items = rows;
+      lots = group(rows);
+      // 최근 작업 한 건의 장비 조건만 시간순으로 쓴다.
+      condition = history.filter((row) => row.run_id === history[0].run_id && row.stage !== "measure").reverse();
+      failed = false;
+    } catch {
+      if (mine !== request) return;
+      failed = true;
+    }
+    render();
+  }
+
+  function result(id, row) {
+    if (id === "wafer") return `검사 ${row.wafers}장 중 통과 ${row.passed}장 · 평균 ${fixed(row.thickness_um)} µm`;
+    if (id === "oxidation") return `중앙 ${fixed(row.middle_nm)} nm · 비균일도 ${fixed(row.nonuniformity_pct, 2)} %`;
+    const i = row.inspection;
+    return i ? `${METRIC[i.metric]} ${fixed(i.value)} ${esc(i.unit)} · ${LEVEL[i.level] || "판정 대기"}` : "검사 전";
+  }
+
+  function track(lot) {
+    return `<span class="flow-track">${STEPS.map(({id, name}) => {
+      const status = lot.steps[id]?.status;
+      const mark = {passed: "✓", stopped: "✕", running: "●", hold: "?"}[status] || "";
+      return `<span class="flow-step ${status || "none"}"><i aria-hidden="true">${mark}</i>${name}` +
+        `<span class="sr-only"> ${status ? STATUS[status][1] : "투입 전"}</span></span>`;
+    }).join("")}</span>`;
+  }
+
+  function lotList() {
+    const shown = lots.filter(matches);
+    if (!shown.length) return '<p class="ox-note">해당하는 LOT가 없습니다.</p>';
+    return shown.map((lot) => `<button class="flow-lot" data-lot="${esc(lot.id)}" aria-pressed="${lot.id === picked}">
+      <span class="flow-lot-head"><b>${esc(lot.id)}</b>${chip(lot.state)}</span>${track(lot)}</button>`).join("");
+  }
+
+  function lotDetail() {
+    const lot = lots.find(({id}) => id === picked);
+    if (!lot) return "";
+    const stop = lot.steps[lot.last];
+    const why = lot.state === "stopped" ? `<div class="flow-stop"><b>${STEPS.find(({id}) => id === lot.last).name} 공정에서 중지</b>
+      <span>${clock(stop.stopped_at)} · 이후 공정에는 투입하지 않습니다.</span>
+      <ul>${(stop.reasons || []).map((r) => `<li>${reason(r)}</li>`).join("") || "<li>통과한 웨이퍼가 3장보다 적습니다.</li>"}</ul></div>` : "";
+    return `<h2>${esc(lot.id)} ${chip(lot.state)}</h2>${why}<div class="flow-scroll" tabindex="0"><table class="flow-table">
+      <thead><tr><th>공정</th><th>설비</th><th>시작</th><th>상태</th><th>측정 결과</th></tr></thead><tbody>${STEPS.map(({id, name}) => {
+        const row = lot.steps[id];
+        return row ? `<tr><th scope="row">${name}</th><td>${esc(row.equipment_id)}</td><td>${clock(row.started_at)}</td><td>${chip(row.status)}</td><td>${result(id, row)}</td></tr>`
+          : `<tr class="flow-none"><th scope="row">${name}</th><td>—</td><td>—</td><td>투입 전</td><td>—</td></tr>`;
+      }).join("")}</tbody></table></div>`;
+  }
+
+  // points: {value, level?, title}. range가 있으면 정상 구간과 주의 한계를 함께 그린다.
+  function chart(name, points, unit, range) {
+    if (!points.length) return '<p class="ox-note">아직 측정값이 없습니다.</p>';
+    const W = 520, H = 210, L = 46, R = 12, T = 12, B = 24;
+    const values = points.map((p) => p.value);
+    if (range) values.push(range.target - range.warning_limit, range.target + range.warning_limit);
+    const pad = (Math.max(...values) - Math.min(...values)) * 0.12 || 1;
+    const low = Math.min(...values) - pad, high = Math.max(...values) + pad;
+    const x = (i) => points.length === 1 ? (L + W - R) / 2 : L + 8 + i * (W - L - R - 16) / (points.length - 1);
+    const y = (v) => T + (high - v) * (H - T - B) / (high - low);
+    const guide = (v, text, dash) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="flow-guide${dash ? " dash" : ""}"/>
+      <text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${text}</text>`;
+    const shape = (p, i) => {
+      const cx = x(i), cy = y(p.value), type = p.level || "plain";
+      return type === "danger" ? `<path class="mark danger" d="M${cx} ${cy - 6}l6 6-6 6-6-6z"/>`
+        : type === "warning" ? `<path class="mark warning" d="M${cx} ${cy - 6}l6 11h-12z"/>` : `<circle class="mark" cx="${cx}" cy="${cy}" r="4"/>`;
+    };
+    const scale = range
+      ? `<rect x="${L}" width="${W - L - R}" y="${y(range.target + range.normal_limit)}" height="${y(range.target - range.normal_limit) - y(range.target + range.normal_limit)}" class="ox-band"/>
+        ${guide(range.target, range.target)}${guide(range.target + range.warning_limit, range.target + range.warning_limit, true)}${guide(range.target - range.warning_limit, range.target - range.warning_limit, true)}`
+      : guide(Math.max(...values), fixed(Math.max(...values))) + guide(Math.min(...values), fixed(Math.min(...values)));
+    return `<div class="flow-plot" data-points="${esc(JSON.stringify(points.map((p, i) => ({x: x(i) / W, y: y(p.value) / H, text: `${fixed(p.value)} ${unit}`, title: p.title}))))}">
+      <svg viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="${name}. 최근 값 ${fixed(points.at(-1).value)} ${unit}. 좌우 화살표로 값을 확인할 수 있습니다.">
+      ${scale}<polyline class="ox-line" points="${points.map((p, i) => `${x(i)},${y(p.value)}`).join(" ")}"/>${points.map(shape).join("")}
+      <text x="${L}" y="${H - 6}">${points[0].label}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${points.at(-1).label}</text></svg>
+      <div class="flow-tip" role="status" hidden></div></div>`;
+  }
+
+  function processView() {
+    const info = STEPS.find(({id}) => id === step);
+    const rows = (items || []).filter((row) => row.process === step);
+    const checked = rows.filter((row) => Number.isFinite(row.inspection?.value)).slice(0, 20).reverse();
+    const range = checked.at(-1)?.inspection;
+    const inspections = checked.map(({lot_id, inspection: i}) => ({value: i.value, level: i.level, label: clock(i.measured_at),
+      title: `${lot_id} · ${LEVEL[i.level]}`}));
+    const signals = condition.filter((row) => Number.isFinite(row[info.key])).map((row) => ({value: row[info.key],
+      label: `${row.elapsed_s}초`, title: `${row.lot_id} · 시작 ${row.elapsed_s}초 후`}));
+    return `<h2>공정별 측정</h2><div class="flow-tabs" role="group" aria-label="공정 선택">${BACK.map(({id, name}) =>
+        `<button class="btn" data-step="${id}" aria-pressed="${id === step}">${name}</button>`).join("")}</div>
+      <div class="flow-charts"><div><h3>${info.metric}${range ? ` <small>${esc(range.unit)} · 정상 ${range.target} ±${range.normal_limit}, 주의 ±${range.warning_limit}까지</small>` : ""}</h3>
+        ${chart(info.name + " " + info.metric, inspections, range?.unit || "", range)}</div>
+      <div><h3>${info.condition} <small>${info.unit} · 최근 작업${condition[0] ? ` ${esc(condition[0].lot_id)}` : ""}</small></h3>
+        ${chart(info.name + " " + info.condition, signals, info.unit)}</div></div>
+      <p class="ox-note">초록 띠는 현재 기준의 정상 범위, 점선은 주의 한계입니다. 이전 검사는 검사 당시 기준으로 판정했습니다. ▲ 주의, ◆ 위험. ${info.condition}은 원인을 찾기 위한 기록이라 판정하지 않습니다.</p>`;
+  }
+
+  function render() {
+    if (!root) return;
+    if (!hosted) {
+      root.innerHTML = '<p class="manage-notice">LOT 추적은 배포된 주소에서 볼 수 있습니다. 파일로 연 화면에는 저장된 LOT 기록이 없습니다.</p>';
+      return;
+    }
+    const focus = document.activeElement?.closest?.("#custom-view button")?.dataset;
+    const top = root.querySelector(".flow-list")?.scrollTop ?? 0;
+    if (!lots.some(({id}) => id === picked)) picked = (lots.find(({last}) => last !== "wafer") || lots[0])?.id ?? null;
+    const notice = failed ? `<p class="manage-notice" data-state="offline" role="status">${items ? "새 데이터를 가져오지 못해 이전 기록을 표시합니다." : "LOT 기록을 가져오지 못했습니다."}<button class="btn" data-retry>다시 시도</button></p>` : "";
+    root.innerHTML = notice + (!items ? (failed ? "" : '<p class="manage-notice" role="status">LOT 기록을 불러오는 중입니다.</p>') : `<div class="flow-grid">
+        <section class="panel box"><h2>LOT 목록</h2><div class="flow-tabs" role="group" aria-label="LOT 상태">${FILTERS.map(([id, label]) =>
+          `<button class="btn" data-filter-lot="${id}" aria-pressed="${id === filter}">${label}</button>`).join("")}</div>
+          <div class="flow-list">${lotList()}</div></section>
+        <section class="panel box" aria-live="polite">${lotDetail() || '<p class="ox-note">아직 LOT 기록이 없습니다.</p>'}</section></div>
+      <section class="panel box">${processView()}</section>
+      <p class="caution">모든 값은 가상 시연용입니다. 30초마다 저장된 기록을 다시 읽습니다.</p>`);
+    if (root.querySelector(".flow-list")) root.querySelector(".flow-list").scrollTop = top;
+    for (const [key, attribute] of [["lot", "data-lot"], ["step", "data-step"], ["filterLot", "data-filter-lot"]]) {
+      if (focus?.[key]) root.querySelector(`[${attribute}="${CSS.escape(focus[key])}"]`)?.focus({preventScroll: true});
+    }
+  }
+
+  function tip(plot, index) {
+    const points = JSON.parse(plot.dataset.points);
+    const i = Math.max(0, Math.min(points.length - 1, index));
+    const box = plot.querySelector(".flow-tip");
+    plot.dataset.index = i;
+    box.innerHTML = `<b>${esc(points[i].text)}</b>${esc(points[i].title)}`;
+    box.hidden = false;
+    box.style.left = `${Math.max(0, Math.min(plot.clientWidth - box.offsetWidth, points[i].x * plot.clientWidth - box.offsetWidth / 2))}px`;
+    const above = points[i].y * plot.clientHeight - box.offsetHeight - 12;
+    box.style.top = `${above >= 0 ? above : points[i].y * plot.clientHeight + 12}px`;
+  }
+  const hideTips = () => root.querySelectorAll(".flow-tip").forEach((box) => { box.hidden = true; });
+
+  function open(container) {
+    if (root !== container) {
+      root = container;
+      root.addEventListener("click", (event) => {
+        if (location.hash !== "#flow") return;
+        const data = event.target.closest("button")?.dataset;
+        if (!data) return;
+        if (data.lot) { picked = data.lot; render(); }
+        else if (data.filterLot) { filter = data.filterLot; render(); }
+        else if (data.step) { step = data.step; condition = []; render(); load(); }
+        else if ("retry" in data) load();
+      });
+      root.addEventListener("pointermove", (event) => {
+        const plot = event.target.closest(".flow-plot");
+        if (!plot) return root.querySelector(".flow-tip") && hideTips();
+        const at = (event.clientX - plot.getBoundingClientRect().left) / plot.clientWidth;
+        const points = JSON.parse(plot.dataset.points);
+        tip(plot, points.reduce((best, p, i) => Math.abs(p.x - at) < Math.abs(points[best].x - at) ? i : best, 0));
+      });
+      root.addEventListener("pointerleave", hideTips);
+      root.addEventListener("focusout", hideTips);
+      root.addEventListener("keydown", (event) => {
+        const plot = event.target.closest(".flow-plot");
+        const move = {ArrowLeft: -1, ArrowRight: 1}[event.key];
+        if (!plot || !move) return;
+        event.preventDefault();
+        tip(plot, "index" in plot.dataset ? Number(plot.dataset.index) + move : JSON.parse(plot.dataset.points).length - 1);
+      });
+      setInterval(() => { if (location.hash === "#flow" && !document.hidden) load(); }, 30000);
+    }
+    render();
+    load();
+  }
+
+  // 종합 현황의 네 공정 카드. LOT 추적 화면과 같은 조회를 쓴다.
+  let cardRequest = 0;
+  async function cards(elements) {
+    const mine = ++cardRequest;
+    let rows;
+    try { rows = await get(URL); } catch { /* 아래에서 실패 안내를 그린다. */ }
+    if (mine !== cardRequest) return;
+    BACK.forEach((info, index) => {
+      const list = rows?.filter((row) => row.process === info.id) ?? [];
+      const last = list[0];
+      const checked = list.find((row) => row.inspection);
+      const stopped = list.find((row) => row.status === "stopped");
+      elements[index].innerHTML = !rows ? `<p class="ox-box ox-note">${info.name} 데이터를 가져오지 못했습니다.</p>`
+        : `<a class="ox-box ox-card" href="#flow"><h2>${info.name} ${last ? chip(last.status) : ""}</h2>` + (last
+          ? `<p class="ox-note">${esc(last.lot_id)} · ${clock(last.started_at)} 투입</p>
+            <dl><div><dt>최근 ${info.metric}</dt><dd>${fixed(checked?.inspection.value)} ${esc(checked?.inspection.unit)}</dd></div>
+            <div><dt>판정</dt><dd>${checked ? LEVEL[checked.inspection.level] || "판정 대기" : "—"}</dd></div></dl>
+            <p class="ox-note">${stopped ? `최근 중지 ${esc(stopped.lot_id)} · ${reason(stopped.reasons[0])}` : "최근 중지된 LOT가 없습니다."}</p>`
+          : `<p class="ox-note">${info.name}에 투입된 LOT가 없습니다.</p>`) + "</a>";
+    });
+  }
+
+  return {title: "LOT 추적", open, cards, group};
+})();
+if (typeof module !== "undefined") module.exports = flowPage;

@@ -10,7 +10,7 @@ Supabase SQL Editor에서 [기존 앱 계정 설정](../README.md)을 마친 후
 
 | 테이블 | 한 줄의 의미 | 연결 키 |
 | --- | --- | --- |
-| processes | 공정 하나. 웨이퍼 제조 `wafer`, 산화 `oxidation` | process |
+| processes | 공정 하나. 웨이퍼 제조 `wafer`, 산화 `oxidation`, 포토 `photo`, 식각 `etch`, 증착 `deposition`, CMP `cmp` | process |
 | equipment | 설비 한 대. 절단 SAW-01, 연마 POL-01, 검사 INS-01, 확산로 FUR-01 | equipment_id, process |
 | process_runs | 설비 한 대의 작업 시작·종료. 웨이퍼는 lot_id, 산화는 batch_id와 method(dry/wet) | run_id, equipment_id |
 | run_wafers | 작업에 투입된 웨이퍼와 원래 생산 묶음. 산화 검사 대상에만 inlet/middle/outlet 지정 | run_id, wafer_id, lot_id |
@@ -22,6 +22,7 @@ Supabase SQL Editor에서 [기존 앱 계정 설정](../README.md)을 마친 후
 - 시각은 시간대가 포함된 값으로 저장한다. 웨이퍼 번호는 작업 사이에 재사용하고 다른 웨이퍼에 중복 발급하지 않는다.
 - `cut`은 wire_speed_m_s, feed_mm_min, `polish`는 polish_pressure_kpa를 기록한다. `inspect`는 웨이퍼당 한 번 points_um(중앙·상·하·좌·우), thickness_um, ttv_um을 저장한다.
 - `heat/hold/cool`은 furnace_temp_c, elapsed_s, gas_flow_slm을 기록한다. `oxide`는 위치별 oxide_thickness_nm, `uniformity`는 배치별 nonuniformity_pct를 기록한다. 결측은 NULL, 복구한 행은 recovered=true다.
+- 포토~CMP는 `expose/etch/deposit/cmp`에 장비 조건, `measure`에 LOT 대표 검사값을 기록한다. 항목은 [LOT 흐름](lot-flow.md)에 있다.
 - 판정할 때 웨이퍼는 측정 시각, 산화는 배치 시작 시각의 최신 유효 버전을 쓴다. 기준의 단위(unit)와 한계의 단위(limit_unit)를 분리한다. 새 기준은 새 행으로 추가한다. 알람이 계속되면 같은 alarm_id를 판정에 연결한다.
 
 ## 예시와 검증
