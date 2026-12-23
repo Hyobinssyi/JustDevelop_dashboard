@@ -384,3 +384,9 @@ button.ox-box[aria-pressed="true"] { outline: 2px solid var(--blue); }
 #process-detail form p { grid-column: 1 / -1; }
 #process-detail input, #process-detail select { height: 36px; min-width: 0; border: 1px solid #d5deea; border-radius: 8px; padding: 0 8px; font: inherit; }
 @media (min-width: 600px) { #process-detail .ox-wide { grid-column: span 2; } }
+
+#overview-processes { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); margin-bottom: 16px; }
+.ox-card { display: block; color: inherit; text-decoration: none; }
+.ox-card dl { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 10px 0; }
+.ox-card dt { color: var(--muted); font-size: 13px; }
+.ox-card dd { margin: 0; font-size: 20px; font-weight: 700; }
