@@ -104,7 +104,8 @@ const flowPage = (() => {
     const shown = lots.filter(matches);
     if (!shown.length) return '<p class="ox-note">해당하는 LOT가 없습니다.</p>';
     return shown.map((lot) => `<button class="flow-lot" data-lot="${esc(lot.id)}" aria-pressed="${lot.id === picked}">
-      <span class="flow-lot-head"><b>${esc(lot.id)}</b>${chip(lot.state)}</span>${track(lot)}</button>`).join("");
+      <span class="flow-lot-head"><b>${esc(lot.id)}</b>${chip(lot.state)}</span>
+      <small class="ox-note">${clock(lot.started_at)} 시작 (한국 시간)</small>${track(lot)}</button>`).join("");
   }
 
   function lotDetail() {
