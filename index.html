@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#101e34">
   <title>반도체 공정 대시보드 · FabScope</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="ui/wafer.css">
+  <script src="ui/wafer-data.js" defer></script>
   <script src="ui/wafer.js" defer></script>
   <script src="ui/oxidation.js" defer></script>
   <script src="script.js" defer></script>
@@ -48,7 +50,9 @@
       <i data-icon="info"></i><span></span><button id="retry" class="btn" hidden>다시 시도</button>
     </div>
     <p id="recovery" role="status" hidden></p>
+    <div id="process-alert" role="status" hidden></div>
     <section class="summary" aria-label="주요 지표"></section>
+    <div id="process-view" hidden></div>
     <section class="panel" aria-labelledby="panel-title">
       <div class="panel-head">
         <h2 id="panel-title">라인별 공정 현황</h2>

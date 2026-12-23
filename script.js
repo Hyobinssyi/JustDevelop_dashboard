@@ -29,8 +29,8 @@ document.querySelectorAll("[data-icon]").forEach(el => {
   el.innerHTML = icon(el.dataset.icon, el.closest(".card") ? 21 : el.closest("footer") ? 16 : 18);
 });
 
-const names = ["정상", "주의", "위험"];
-const styles = ["normal", "warning", "danger"];
+const names = ["정상", "주의", "위험", "판정 대기"];
+const styles = ["normal", "warning", "danger", "unknown"];
 const processes = [["포토", "Photo"], ["식각", "Etch"], ["증착", "Deposition"], ["연마", "CMP"]];
 const interval = 30000;
 const samples = [];
@@ -66,6 +66,11 @@ function processRows() {
 
 function refreshExample() {
   const {columns, examples} = page;
+  // 시연값을 직접 만드는 공정은 오래된 순서의 행 전체를 돌려준다.
+  if (page.sample) {
+    exampleHistory.set(page, {rows: page.sample()});
+    return;
+  }
   const state = exampleHistory.get(page) || {rows:[], cursor:0};
   const now = Date.now();
   // 다른 메뉴에 머문 동안 지나간 시점은 표시할 구간만 채운다.
@@ -173,7 +178,9 @@ function renderFeedback() {
   $("#recovery").hidden = Boolean(page) || !$("#recovery").textContent;
   const empty = live() && !page.rows.length;
   for (const selector of [".summary", ".panel", "footer"]) $(selector).hidden = empty || (!page && state === "pending");
-  $("#process-detail").hidden = !live();
+  // sample이 있는 공정은 표 위의 #process-view, 그 밖의 공정은 표 아래의 #process-detail에 그린다.
+  $("#process-detail").hidden = !live() || Boolean(page.sample);
+  for (const selector of ["#process-alert", "#process-view"]) $(selector).hidden = empty || !page?.sample;
 }
 
 // 시간과 측정값을 모두 확인한 후에만 화면의 데이터를 교체한다.
@@ -223,12 +230,10 @@ function renderDashboard() {
     $("#message").textContent = "";
     return;
   }
-  if (live()) {
-    page.render($("#process-detail"));
-    if (!page.rows.length) {
-      $("#current-status").textContent = "";
-      return;
-    }
+  if (live() || page?.sample) page.render($(page.sample ? "#process-view" : "#process-detail"));
+  if (live() && !page.rows.length) {
+    $("#current-status").textContent = "";
+    return;
   }
   renderSummary();
   renderTable();
@@ -285,6 +290,7 @@ async function refresh() {
 }
 
 function chart({key, unit, bars}, values) {
+  if (!values.length) return "";
   const max = Math.max(...values);
   const min = Math.min(...values);
   let drawing;
@@ -316,12 +322,16 @@ function chart({key, unit, bars}, values) {
 
 function comparison(column, values) {
   if (values.length === 1) return "<span>첫 측정</span>";
+  if (!values.slice(-2).every(Number.isFinite)) return "<span>직전 비교 불가</span>";
   const diff = round(values.at(-1) - values.at(-2));
   const direction = diff > 0 ? "up" : "down";
   const change = diff === 0 ? "<span>변동 없음</span>" :
     `<span class="change-${direction}">${icon(direction, 15)}<span class="sr-only">${diff > 0 ? "상승" : "하락"}</span>${Math.abs(diff).toFixed(column.digits ?? 1)}${column.changeUnit || column.unit}</span>`;
   return "직전 대비 " + change;
 }
+
+// 누락된 측정값은 0으로 채우지 않는다.
+const decimal = (value, digits) => Number.isFinite(value) ? value.toFixed(digits) : "—";
 
 function metricCard(column, rows, index) {
   const {key, label, unit, digits = 1} = column;
@@ -334,9 +344,9 @@ function metricCard(column, rows, index) {
     comparison(column, values);
   return `<article class="card ${alarms ? "alarms" : ["blue", "teal", "purple"][index]}">
     <h2><i>${icon(column.icon, 21)}</i>${label}</h2>
-    <p class="metric"><strong id="${alarms ? "alarms-count" : key}">${values.at(-1).toFixed(digits)}</strong> ${unit}</p>
+    <p class="metric"><strong id="${alarms ? "alarms-count" : key}">${decimal(values.at(-1), digits)}</strong> ${unit}</p>
     <div id="${key}-change" class="comparison${alarms ? " counts" : ""}">${detail}</div>
-    <div id="${key}-chart" class="chart">${chart(column, values)}</div>
+    <div id="${key}-chart" class="chart">${chart(column, values.filter(Number.isFinite))}</div>
   </article>`;
 }
 
@@ -376,13 +386,19 @@ function eventRow(e) {
 }
 
 function processRow(row) {
-  const cells = page.columns.map(({key, digits = 1}) => `<td>${row[key].toFixed(digits)}</td>`);
-  return `<tr><td>${time(row.at)}</td>${cells.join("")}<td>${badge(row.level)}</td></tr>`;
+  const cells = page.columns.map(({key, digits = 1}) =>
+    `<td><span class="${levelClass(row.levels?.[key])}">${decimal(row[key], digits)}</span></td>`);
+  const {item} = page;
+  const id = item && String(row[item.key]).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const button = item ? `<td><button class="item" aria-haspopup="dialog" aria-label="${id} 상세 보기"><span class="full">${id}</span><span class="short">${item.short(row)}</span></button></td>` : "";
+  return `<tr${item ? ` data-id="${id}"` : ""}><td>${time(row.at)}</td>${button}${cells.join("")}<td>${badge(row.level)}</td></tr>`;
 }
 
 function processHeaders() {
-  const columns = page.columns.map(({key, label, unit}) => [`${label} (${unit})`, 21, key]);
-  return [["측정 시각", 21, "at"], ...columns, ["상태", 16]];
+  const {item} = page;
+  const width = item ? 17 : 21;
+  const columns = page.columns.map(({key, label, unit}) => [`${label} (${unit})`, width, key]);
+  return [["측정 시각", item ? 15 : 21, "at"], ...(item ? [[item.label, 17]] : []), ...columns, ["상태", item ? 17 : 16]];
 }
 
 function rowsFor(index) {
@@ -397,7 +413,7 @@ function renderTable() {
   const activeFilter = focus.dataset.filter;
   const activeSort = focus.dataset.sort;
   const activeLine = focus.closest("tr")?.dataset.id;
-  const labels = historyView ? ["전체", "진행 중", "종료"] : ["전체", ...names];
+  const labels = historyView ? ["전체", "진행 중", "종료"] : ["전체", ...names.slice(0, page?.pending ? 4 : 3)];
   $(".filters").innerHTML = labels.map((label, i) =>
     `<button data-filter="${i}" aria-pressed="${filter === i}">${label} <b>${rowsFor(i).length}</b></button>`).join("");
   $("table").className = page ? "measurements" : historyView ? "events" : "lines";
@@ -432,7 +448,7 @@ function switchView() {
   const title = page?.title || (historyView ? "알람 이력" : "반도체 공정 대시보드");
   document.title = `${title} · FabScope`;
   $("h1").textContent = title;
-  $("#criteria").hidden = Boolean(page);
+  $("#criteria").hidden = Boolean(page && !page.criteria);
   $("#panel-title").textContent = page?.panel || (historyView ? "알람 이력" : "라인별 공정 현황");
   $(".table-scroll").scrollLeft = 0;
   const due = at => $("#auto").checked && Date.now() - at >= interval;
@@ -447,7 +463,7 @@ function showDetail(title, html) {
   $("#detail").innerHTML = html;
   $("dialog").showModal();
 }
-$("#criteria").onclick = () => showDetail("상태 판정 기준", `
+$("#criteria").onclick = () => showDetail("상태 판정 기준", page ? page.criteria() : `
   <div class="detail-row">${badge(0)}<p>수율 97% 이상, 온도 75°C 미만</p></div>
   <div class="detail-row">${badge(1)}<p>수율 95% 이상 97% 미만<br>또는 온도 75°C 이상 80°C 미만</p></div>
   <div class="detail-row">${badge(2)}<p>수율 95% 미만 또는 온도 80°C 이상</p></div>
@@ -456,6 +472,11 @@ $("#close").onclick = () => $("dialog").close();
 $("tbody").onclick = e => {
   const row = e.target.closest("[data-id]");
   if (!row) return;
+  if (page) {
+    const found = processRows().find(item => item[page.item.key] === row.dataset.id);
+    if (found) showDetail(row.dataset.id, page.detail(found));
+    return;
+  }
   const line = latest().lines[Number(row.dataset.id) - 1];
   const readings = metrics.map(({key, label, unit}) =>
     `<div class="detail-row">${label}<strong>${line[key].toFixed(1)}${unit}</strong>${badge(line.levels[key])}</div>`).join("");
@@ -484,7 +505,7 @@ $("#download").onclick = () => {
   let data;
   if (page) {
     data = [processHeaders().map(h => h[0]), ...rows.map(row =>
-      [date(row.at) + " " + time(row.at), ...page.columns.map(({key}) => row[key]), names[row.level]])];
+      [date(row.at) + " " + time(row.at), ...(page.item ? [row[page.item.key]] : []), ...page.columns.map(({key}) => row[key]), names[row.level]])];
   } else if (historyView) {
     data = [eventHeaders.map(h => h[0]), ...rows.map(e =>
       [date(e.at) + " " + time(e.at), lineName(e.id), e.label, e.value, names[e.level], e.end ? date(e.end) + " " + time(e.end) : "진행 중"])];

@@ -20,6 +20,6 @@ checkDatabase().catch(() => {
 
 // Only browser assets belong in the static deployment.
 mkdirSync("dist/ui", {recursive: true});
-for (const file of ["index.html", "style.css", "script.js", "ui/wafer.js", "ui/oxidation.js"]) {
+for (const file of ["index.html", "style.css", "script.js", "ui/wafer.css", "ui/wafer-data.js", "ui/wafer.js", "ui/oxidation.js"]) {
   copyFileSync(file, "dist/" + file);
 }
