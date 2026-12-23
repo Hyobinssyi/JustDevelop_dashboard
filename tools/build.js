@@ -18,8 +18,8 @@ checkDatabase().catch(() => {
   process.exitCode = 1;
 });
 
-// Only these three files belong in the static deployment.
+// Only these files belong in the static deployment.
 mkdirSync("dist", {recursive: true});
-for (const file of ["index.html", "style.css", "script.js"]) {
+for (const file of ["index.html", "style.css", "script.js", "wafer.html", "wafer.css", "wafer.js", "wafer-data.js"]) {
   copyFileSync(file, "dist/" + file);
 }

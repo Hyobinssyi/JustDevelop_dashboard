@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101e34">
+  <title>웨이퍼 제조 모니터링 · FabScope</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="wafer.css">
+  <script src="wafer-data.js" defer></script>
+  <script src="wafer.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap bar-inner">
+      <a class="brand" href="index.html" aria-label="FabScope 공정 현황">
+        <svg width="38" height="38" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+          <path d="M20 2 38 11.5 20 21 2 11.5Z" fill="#57e3e4"/>
+          <path d="m2 16 18 9.5L38 16v6l-18 9.5L2 22Z" fill="#39b8f5"/>
+          <path d="m2 26 18 9.5L38 26v4.5L20 40 2 30.5Z" fill="#5485ff"/>
+        </svg>
+        FabScope
+      </a>
+      <nav aria-label="대시보드 메뉴">
+        <a href="index.html">공정 현황</a>
+        <a href="wafer.html" aria-current="page">웨이퍼 제조</a>
+      </nav>
+      <div class="meta">
+        <span class="simulation" id="source" role="status" data-state="pending"><span class="dot"></span><span id="source-label">불러오는 중</span></span>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="headline">
+      <h1>웨이퍼 제조 모니터링</h1>
+      <div class="actions">
+        <label class="switch">
+          <input id="auto" type="checkbox" role="switch" checked>
+          <span class="track"></span>자동 갱신 (30초)
+        </label>
+        <button class="btn" id="refresh">새로고침</button>
+      </div>
+    </div>
+    <p class="notice" id="error" role="alert" hidden></p>
+    <p class="notice" id="loading">데이터를 불러오는 중입니다.</p>
+    <p class="notice" id="no-data" hidden>아직 저장된 검사 결과가 없습니다.</p>
+
+    <div id="content" hidden>
+      <div class="alert" id="alert" role="status"></div>
+
+      <section class="kpis" aria-label="웨이퍼 제조 주요 지표">
+        <article class="card">
+          <h2>평균 두께</h2>
+          <p class="metric"><strong id="thickness"></strong> µm</p>
+          <div class="kpi-note" id="thickness-note"></div>
+        </article>
+        <article class="card">
+          <h2>두께 편차 (TTV)</h2>
+          <p class="metric"><strong id="ttv"></strong> µm</p>
+          <div class="kpi-note" id="ttv-note"></div>
+        </article>
+        <article class="card">
+          <h2>불량률</h2>
+          <p class="metric"><strong id="rate"></strong> %</p>
+          <div class="kpi-note" id="rate-note"></div>
+        </article>
+        <article class="card">
+          <h2>활성 알람</h2>
+          <p class="metric"><strong id="active"></strong> 건</p>
+          <div class="kpi-note" id="active-note"></div>
+        </article>
+      </section>
+
+      <div class="grid">
+        <section class="panel box" aria-labelledby="thickness-title">
+          <h2 id="thickness-title">웨이퍼별 평균 두께 <small>µm</small></h2>
+          <p class="legend" id="thickness-legend"></p>
+          <div class="plot" id="thickness-plot"></div>
+        </section>
+        <section class="panel box" aria-labelledby="ttv-title">
+          <h2 id="ttv-title">웨이퍼별 두께 편차 <small>TTV, µm</small></h2>
+          <p class="legend" id="ttv-legend"></p>
+          <div class="plot" id="ttv-plot"></div>
+        </section>
+        <section class="panel box" aria-labelledby="pressure-title">
+          <h2 id="pressure-title">연마 압력 <small>PL-01, kPa</small></h2>
+          <p class="legend">원인 추적용 신호이며 등급을 매기지 않습니다.</p>
+          <div class="plot" id="pressure-plot"></div>
+        </section>
+        <section class="panel box" aria-labelledby="equipment-title">
+          <h2 id="equipment-title">설비 가동 상태</h2>
+          <ul class="equipment" id="equipment"></ul>
+        </section>
+      </div>
+
+      <section class="panel box" aria-labelledby="alarm-title">
+        <h2 id="alarm-title">알람 <small>최근 40분</small></h2>
+        <ul class="alarm-list" id="alarm-list"></ul>
+      </section>
+
+      <section class="panel" aria-labelledby="table-title">
+        <div class="panel-head">
+          <h2 id="table-title">웨이퍼 검사 이력</h2>
+          <div class="filters" id="filters" role="group" aria-label="판정 필터"></div>
+        </div>
+        <table class="inspections" aria-labelledby="table-title">
+          <thead><tr>
+            <th scope="col">검사 시각</th><th scope="col">웨이퍼</th>
+            <th scope="col">평균 두께</th><th scope="col">TTV</th><th scope="col">판정</th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p id="empty" hidden>해당하는 웨이퍼가 없습니다.</p>
+        <button class="more" id="more"></button>
+      </section>
+
+      <footer>
+        <span>마지막 검사 <time id="updated"></time></span>
+        <span id="criteria-note"></span>
+      </footer>
+    </div>
+  </main>
+  <dialog aria-labelledby="dialog-title">
+    <div class="dialog-head">
+      <h2 id="dialog-title"></h2>
+      <button aria-label="닫기" id="close">✕</button>
+    </div>
+    <div id="detail"></div>
+  </dialog>
+</body>
+</html>
