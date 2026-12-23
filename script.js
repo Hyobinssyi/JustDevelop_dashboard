@@ -2,6 +2,7 @@
 
 const $ = (selector) => document.querySelector(selector);
 const paths = {
+  settings: '<path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/>',
   wafer: '<circle cx="12" cy="12" r="9"/><path d="M4 9h16M4 15h16M9 4v16M15 4v16"/>',
   layers: '<path d="m2 7 10-5 10 5-10 5-10-5zm0 5 10 5 10-5M2 17l10 5 10-5"/>',
   gauge: '<path d="M3 18a10 10 0 1 1 18 0H3Zm9-5 4-5"/><circle cx="12" cy="13" r="1"/>',
@@ -54,7 +55,10 @@ const overviewColumns = [
   {key:"alarms", label:"활성 알람", unit:"건", digits:0, icon:"ring", bars:true}
 ];
 const pages = new Map([["#wafer", waferPage], ["#oxidation", oxidationPage]]);
+// 측정값 표 대신 화면 전체를 직접 그리는 메뉴.
+const customPages = new Map([["#manage", managePage]]);
 let page;
+let custom;
 const exampleHistory = new Map();
 
 // load가 있는 공정 화면은 HTTP에서 DB 값을 쓴다. 파일로 직접 열면 시연값을 쓴다.
@@ -242,6 +246,7 @@ function renderDashboard() {
 }
 
 async function refresh() {
+  if (custom) return;
   if (live()) {
     const target = page;
     await target.load();
@@ -284,7 +289,7 @@ async function refresh() {
       requesting = false;
     }
     // 요청 도중 공정 메뉴로 이동했다면 현재 화면을 덮어쓰지 않는다.
-    if (page) return;
+    if (page || custom) return;
   }
   renderDashboard();
 }
@@ -436,21 +441,29 @@ function renderTable() {
 function switchView() {
   const hash = location.hash;
   page = pages.get(hash);
+  custom = customPages.get(hash);
   historyView = hash === "#alarms";
   filter = 0;
   sortKey = "";
   if ($("dialog").open) $("dialog").close();
-  const route = page || historyView ? hash : "#overview";
+  const route = page || custom || historyView ? hash : "#overview";
   document.querySelectorAll("nav a").forEach(link => {
     if (link.hash === route) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
-  const title = page?.title || (historyView ? "알람 이력" : "반도체 공정 대시보드");
+  const title = (page || custom)?.title || (historyView ? "알람 이력" : "반도체 공정 대시보드");
   document.title = `${title} · FabScope`;
   $("h1").textContent = title;
   $("#criteria").hidden = Boolean(page && !page.criteria);
   $("#panel-title").textContent = page?.panel || (historyView ? "알람 이력" : "라인별 공정 현황");
   $(".table-scroll").scrollLeft = 0;
+  $("main").classList.toggle("custom", Boolean(custom));
+  $("#custom-view").hidden = !custom;
+  if (custom) {
+    $("#current-status").textContent = "";
+    custom.open($("#custom-view"));
+    return;
+  }
   const due = at => $("#auto").checked && Date.now() - at >= interval;
   if (page && !live() && (!exampleHistory.has(page) || due(processRows().at(-1).at))) refreshExample();
   if (!page && !hosted && due(latest().at)) simulate();

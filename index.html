@@ -10,7 +10,10 @@
   <script src="ui/wafer-data.js" defer></script>
   <script src="ui/wafer.js" defer></script>
   <script src="ui/oxidation.js" defer></script>
+  <script src="ui/manage-data.js" defer></script>
+  <script src="ui/manage.js" defer></script>
   <script src="script.js" defer></script>
+  <link rel="stylesheet" href="ui/manage.css">
 </head>
 <body>
   <header class="topbar">
@@ -28,6 +31,7 @@
         <a href="#wafer"><i data-icon="wafer"></i>웨이퍼 제조</a>
         <a href="#oxidation"><i data-icon="layers"></i>산화</a>
         <a href="#alarms"><i data-icon="bell"></i>알람 이력</a>
+        <a href="#manage"><i data-icon="settings"></i>설비 관리</a>
       </nav>
       <div class="meta">
         <span class="simulation" role="status"><span class="dot"></span><span id="source">가상 데이터</span></span>
@@ -73,6 +77,7 @@
       <button id="criteria"><i data-icon="info"></i>상태 판정 기준</button>
     </footer>
     <div role="status" class="sr-only" id="message"></div>
+    <div id="custom-view" hidden></div>
   </main>
   <dialog aria-labelledby="dialog-title">
     <div class="dialog-head">

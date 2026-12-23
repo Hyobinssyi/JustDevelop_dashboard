@@ -1,0 +1,66 @@
+/* 설비 관리 화면 전용. 공통 색과 카드 모양은 style.css를 그대로 쓴다. */
+main.custom > :not(.headline, #custom-view), main.custom .actions { display: none !important; }
+#custom-view { margin-top: 20px; }
+#custom-view .box { padding: 22px 24px; margin-bottom: 20px; min-width: 0; }
+#custom-view h2 { margin-bottom: 10px; }
+#custom-view h2 small { font-size: 14px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+#custom-view h3 { margin: 0; font-size: 16px; }
+#custom-view .section-title { margin: 20px 0 10px; }
+#custom-view :is(ol, ul) { margin: 10px 0 0; padding-left: 20px; }
+#custom-view li { margin-bottom: 4px; }
+#custom-view li strong { margin-right: 4px; }
+#custom-view li a { display: inline; color: var(--blue); text-decoration: underline; }
+.caution { margin-top: 14px; font-size: 13px; color: var(--muted); }
+
+.manage-notice {
+  display: flex; align-items: center; gap: 12px; margin-bottom: 16px; padding: 11px 16px;
+  border-radius: 10px; font-size: 14px; background: #e7f0ff; color: #265296;
+}
+.manage-notice[data-state=offline] { background: #fff2d6; color: #84500b; }
+.manage-notice .btn { flex: none; margin-left: auto; height: 32px; }
+
+.manage-grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; align-items: start; }
+.machines { display: grid; gap: 8px; }
+.machines button { justify-content: space-between; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; text-align: left; }
+.machines button:hover { background: #f6f9fe; }
+.machines [aria-pressed=true] { border-color: var(--blue); background: #f2f6ff; }
+.machines small { display: block; font-size: 13px; color: var(--muted); }
+
+#custom-view dl { margin: 14px 0 0; }
+#custom-view dl div { display: flex; gap: 14px; padding: 9px 0; border-top: 1px solid var(--line); }
+#custom-view dt { flex: 0 0 96px; color: var(--muted); font-size: 14px; }
+#custom-view dd { margin: 0; }
+
+.criteria-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.criteria { padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.criteria-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.criteria p, .criteria details { margin-top: 6px; font-size: 13px; color: var(--muted); }
+.criteria .next { color: #265296; }
+.criteria table { margin-top: 10px; table-layout: auto; white-space: normal; }
+.criteria :is(th, td) { width: auto; height: 46px; padding: 6px 0; font-size: 14px; background: none; }
+.criteria th:first-child { width: 84px; padding-left: 0; }
+.criteria .badge { padding: 3px 10px; font-size: 13px; }
+
+#criteria-form label { display: block; margin-top: 12px; font-size: 14px; font-weight: 600; }
+#criteria-form .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#criteria-form input {
+  width: 100%; margin-top: 4px; padding: 9px 12px; border: 1px solid #c5d0de; border-radius: 9px;
+  font: inherit; color: inherit;
+}
+#criteria-form [aria-invalid=true] { border-color: #e23d48; }
+#criteria-form input:focus-visible { outline: 3px solid #73adff; outline-offset: 1px; }
+#detail .field-error { min-height: 0; color: #c62f3a; font-size: 13px; }
+#criteria-form .save { width: 100%; margin-top: 12px; }
+#criteria-form .save:disabled { cursor: not-allowed; color: #8d9ab0; background: #f1f4f8; }
+
+@media (max-width: 1100px) {
+  .criteria-list { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  .manage-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@media (max-width: 720px) {
+  #custom-view .box { padding: 16px 14px; margin-bottom: 14px; }
+  #custom-view dl div { display: block; }
+  dialog { max-height: 92vh; }
+}

@@ -8,6 +8,7 @@
 | 웨이퍼 제조 | `#wafer` | [DB 웨이퍼 데이터](wafer-quality.md), 파일로 직접 열면 [예시](../ui/wafer-data.js) | [#8](https://github.com/Hyobinssyi/JustDevelop_dashboard/issues/8) |
 | 산화 | `#oxidation` | [DB 산화 데이터](oxidation.md), 파일로 직접 열면 건식 예시 | [#12](https://github.com/Hyobinssyi/JustDevelop_dashboard/issues/12) |
 | 알람 이력 | `#alarms` | 기존 4개 라인에서 계산한 알람 | 공정 예시와 분리 |
+| 설비 관리 | `#manage` | [웨이퍼 설비와 기준값](wafer-criteria.md). 연결할 수 없으면 기준 문서의 값 | 산화 기준은 산화 화면에서 관리 |
 
 ## 화면 확장
 
