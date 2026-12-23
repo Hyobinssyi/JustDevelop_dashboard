@@ -61,8 +61,11 @@ let page;
 let custom;
 const exampleHistory = new Map();
 
+// load가 있는 공정 화면은 HTTP에서 DB 값을 쓴다. 파일로 직접 열면 시연값을 쓴다.
+const live = () => Boolean(page?.load) && hosted;
+
 function processRows() {
-  return exampleHistory.get(page).rows;
+  return live() ? page.rows : exampleHistory.get(page).rows;
 }
 
 function refreshExample() {
@@ -157,7 +160,7 @@ let connection = hosted
 let lastRequest = 0;
 
 function renderFeedback() {
-  const {state, label, message} = page ? {
+  const {state, label, message} = live() ? page.status : page ? {
     state: "preview", label: "로컬 시연 데이터",
     message: "공정별 API 연결 전의 예시입니다. 종합 현황과 알람 이력에는 반영되지 않습니다."
   } : connection;
@@ -172,7 +175,9 @@ function renderFeedback() {
   $("#refresh").setAttribute("aria-busy", String(busy));
   $("#refresh span").textContent = busy ? "갱신 중" : "새로고침";
   $("#recovery").hidden = Boolean(page) || !$("#recovery").textContent;
-  for (const selector of [".summary", ".panel", "footer"]) $(selector).hidden = state === "pending";
+  const empty = live() && !page.rows.length;
+  for (const selector of [".summary", ".panel", "footer"]) $(selector).hidden = empty || (!page && state === "pending");
+  $("#process-detail").hidden = !live();
 }
 
 // 시간과 측정값을 모두 확인한 후에만 화면의 데이터를 교체한다.
@@ -222,6 +227,13 @@ function renderDashboard() {
     $("#message").textContent = "";
     return;
   }
+  if (live()) {
+    page.render($("#process-detail"));
+    if (!page.rows.length) {
+      $("#current-status").textContent = "";
+      return;
+    }
+  }
   renderSummary();
   renderTable();
   const status = page ? names[processRows().at(-1).level] : `활성 알람 ${latest().alarms}건`;
@@ -230,6 +242,12 @@ function renderDashboard() {
 
 async function refresh() {
   if (custom) return;
+  if (live()) {
+    const target = page;
+    await target.load();
+    if (page === target) renderDashboard();
+    return;
+  }
   if (page) {
     refreshExample();
     renderDashboard();
@@ -420,6 +438,9 @@ function switchView() {
   const title = (page || custom)?.title || (historyView ? "알람 이력" : "반도체 공정 대시보드");
   document.title = `${title} · FabScope`;
   $("h1").textContent = title;
+  $("#criteria").hidden = Boolean(page);
+  $("#panel-title").textContent = page?.panel || (historyView ? "알람 이력" : "라인별 공정 현황");
+  $(".table-scroll").scrollLeft = 0;
   $("main").classList.toggle("custom", Boolean(custom));
   $("#custom-view").hidden = !custom;
   if (custom) {
@@ -427,14 +448,11 @@ function switchView() {
     custom.open($("#custom-view"));
     return;
   }
-  $("#criteria").hidden = Boolean(page);
-  $("#panel-title").textContent = page?.panel || (historyView ? "알람 이력" : "라인별 공정 현황");
-  $(".table-scroll").scrollLeft = 0;
   const due = at => $("#auto").checked && Date.now() - at >= interval;
-  if (page && (!exampleHistory.has(page) || due(processRows().at(-1).at))) refreshExample();
+  if (page && !live() && (!exampleHistory.has(page) || due(processRows().at(-1).at))) refreshExample();
   if (!page && !hosted && due(latest().at)) simulate();
   renderDashboard();
-  if (!page && hosted && (!lastRequest || due(lastRequest))) refresh();
+  if (live() || (!page && hosted && (!lastRequest || due(lastRequest)))) refresh();
 }
 
 function showDetail(title, html) {
@@ -490,7 +508,7 @@ $("#download").onclick = () => {
   const csv = "\uFEFF" + data.map(row => row.join(",")).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8;"}));
-  const name = page ? "로컬시연_" + page.title : historyView ? "알람이력" : "공정현황";
+  const name = live() ? page.title : page ? "로컬시연_" + page.title : historyView ? "알람이력" : "공정현황";
   a.download = `FabScope_가상_${name}_${date(page ? processRows().at(-1).at : latest().at)}.csv`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);

@@ -42,12 +42,13 @@ main.custom > :not(.headline, #custom-view), main.custom .actions { display: non
 .criteria .badge { padding: 3px 10px; font-size: 13px; }
 
 #criteria-form label { display: block; margin-top: 12px; font-size: 14px; font-weight: 600; }
-#criteria-form :is(input, textarea) {
+#criteria-form .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#criteria-form input {
   width: 100%; margin-top: 4px; padding: 9px 12px; border: 1px solid #c5d0de; border-radius: 9px;
-  font: inherit; color: inherit; resize: vertical;
+  font: inherit; color: inherit;
 }
 #criteria-form [aria-invalid=true] { border-color: #e23d48; }
-#criteria-form :is(input, textarea):focus-visible { outline: 3px solid #73adff; outline-offset: 1px; }
+#criteria-form input:focus-visible { outline: 3px solid #73adff; outline-offset: 1px; }
 #detail .field-error { min-height: 0; color: #c62f3a; font-size: 13px; }
 #criteria-form .save { width: 100%; margin-top: 12px; }
 #criteria-form .save:disabled { cursor: not-allowed; color: #8d9ab0; background: #f1f4f8; }

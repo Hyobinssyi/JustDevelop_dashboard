@@ -8,10 +8,10 @@
   <link rel="stylesheet" href="style.css">
   <script src="ui/wafer.js" defer></script>
   <script src="ui/oxidation.js" defer></script>
-  <link rel="stylesheet" href="ui/manage.css">
   <script src="ui/manage-data.js" defer></script>
   <script src="ui/manage.js" defer></script>
   <script src="script.js" defer></script>
+  <link rel="stylesheet" href="ui/manage.css">
 </head>
 <body>
   <header class="topbar">
@@ -52,7 +52,6 @@
       <i data-icon="info"></i><span></span><button id="retry" class="btn" hidden>다시 시도</button>
     </div>
     <p id="recovery" role="status" hidden></p>
-    <div id="custom-view" hidden></div>
     <section class="summary" aria-label="주요 지표"></section>
     <section class="panel" aria-labelledby="panel-title">
       <div class="panel-head">
@@ -68,11 +67,13 @@
         <p id="empty" hidden>해당하는 항목이 없습니다.</p>
       </div>
     </section>
+    <section id="process-detail" aria-label="공정 상세" hidden></section>
     <footer>
       <span><i data-icon="clock"></i>마지막 갱신 <time id="updated"></time></span>
       <button id="criteria"><i data-icon="info"></i>상태 판정 기준</button>
     </footer>
     <div role="status" class="sr-only" id="message"></div>
+    <div id="custom-view" hidden></div>
   </main>
   <dialog aria-labelledby="dialog-title">
     <div class="dialog-head">

@@ -38,8 +38,8 @@
   const sample = {
     equipment: Object.entries(equipment).map(([equipment_id, {name}]) => ({equipment_id, name})),
     thresholds: [
-      {equipment_id: "INS-01", metric: "thickness_um", unit: "µm", target: 775, normal_limit: 5, warning_limit: 10, version: 1, effective_from: "2026-12-22T15:00:00.000Z"},
-      {equipment_id: "INS-01", metric: "ttv_um", unit: "µm", target: null, normal_limit: 4, warning_limit: 6, version: 1, effective_from: "2026-12-22T15:00:00.000Z"}
+      {equipment_id: "INS-01", metric: "thickness_um", unit: "µm", target: 775, normal_limit: 5, warning_limit: 10, version: 1, effective_from: "1970-01-01T00:00:00.000Z"},
+      {equipment_id: "INS-01", metric: "ttv_um", unit: "µm", target: null, normal_limit: 4, warning_limit: 6, version: 1, effective_from: "1970-01-01T00:00:00.000Z"}
     ]
   };
 
@@ -64,25 +64,27 @@
 
   function number(text) {
     const value = String(text ?? "").trim();
-    return /^\d+(\.\d+)?$/.test(value) ? Number(value) : NaN;
+    return /^\d+(\.\d+)?$/.test(value) && value.length <= 12 ? Number(value) : NaN;
   }
 
   // 0 ≤ 정상 한계 < 주의 한계, 목표는 양수. 오류가 없으면 values를 저장에 쓴다.
   function validate(input, current) {
-    const rule = metrics[input.metric];
+    const rule = Object.hasOwn(metrics, input.metric) && metrics[input.metric];
     if (!rule) return {errors: {metric: "알 수 없는 측정 항목입니다."}, values: null};
     const errors = {};
     const values = {
       metric: input.metric, target: rule.target ? number(input.target) : null,
       normal_limit: number(input.normal_limit), warning_limit: number(input.warning_limit),
-      reason: String(input.reason ?? "").trim()
+      changed_by: String(input.changed_by ?? "").trim(), reason: String(input.reason ?? "").trim()
     };
-    const {target, normal_limit: normal, warning_limit: warning, reason} = values;
+    const {target, normal_limit: normal, warning_limit: warning, changed_by: by, reason} = values;
     if (rule.target && !(target > 0)) errors.target = "0보다 큰 숫자를 입력하세요.";
     if (Number.isNaN(normal)) errors.normal_limit = "0 이상의 숫자를 입력하세요.";
     if (Number.isNaN(warning)) errors.warning_limit = "숫자를 입력하세요.";
     else if (warning <= normal) errors.warning_limit = "정상 한계보다 커야 합니다.";
     else if (rule.target && target > 0 && warning >= target) errors.warning_limit = "목표보다 작아야 합니다.";
+    if (!by) errors.changed_by = "변경자를 입력하세요.";
+    else if (by.length > 50) errors.changed_by = "50자 이내로 입력하세요.";
     if (!reason) errors.reason = "변경 사유를 입력하세요.";
     else if (reason.length > 200) errors.reason = "200자 이내로 입력하세요.";
     if (!Object.keys(errors).length && current && current.target === target &&

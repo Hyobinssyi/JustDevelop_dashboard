@@ -20,6 +20,8 @@ checkDatabase().catch(() => {
 
 // Only browser assets belong in the static deployment.
 mkdirSync("dist/ui", {recursive: true});
-for (const file of ["index.html", "style.css", "script.js", "ui/wafer.js", "ui/oxidation.js", "ui/manage.css", "ui/manage-data.js", "ui/manage.js"]) {
+for (const file of ["index.html", "style.css", "script.js", "ui/wafer.js", "ui/oxidation.js"]) {
   copyFileSync(file, "dist/" + file);
 }
+// 설비 관리 화면 (#9)
+for (const file of ["ui/manage.css", "ui/manage-data.js", "ui/manage.js"]) copyFileSync(file, "dist/" + file);

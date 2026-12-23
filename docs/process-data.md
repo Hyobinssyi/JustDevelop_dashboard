@@ -6,8 +6,6 @@
 
 Supabase SQL Editor에서 [기존 앱 계정 설정](../README.md)을 마친 후 [공정 테이블 생성 SQL](../supabase/migrations/20261223090000_process_data.sql)을 새 DB에 한 번 실행한다. 이미 테이블이 있는 DB에는 재실행하지 않는다. 모든 테이블은 `bandoche` 스키마에 있고 행 수준 보안이 적용된다. 기존 앱 계정(`fabscope_dashboard` 또는 `bandoche_app`)은 조회만 한다. 관리자와 서버 예약 작업이 쓰기를 담당하고 웹 요청에는 관리자 연결을 제공하지 않는다.
 
-공정 테이블을 만든 뒤 [웨이퍼 초기 기준값 SQL](../supabase/migrations/20261223093000_wafer_thresholds.sql)을 실행하면 기준 1판이 등록된다. 다시 실행해도 중복되지 않는다. (#9)
-
 ## 저장 단위
 
 | 테이블 | 한 줄의 의미 | 연결 키 |
