@@ -167,7 +167,7 @@ let lastRequest = 0;
 function renderFeedback() {
   const {state, label, message} = live() ? page.status : page ? {
     state: "preview", label: "로컬 시연 데이터",
-    message: "공정별 API 연결 전의 예시입니다. 종합 현황과 알람 이력에는 반영되지 않습니다."
+    message: "파일로 열어 시연값을 표시합니다. 종합 현황의 라인 집계에는 포함되지 않습니다."
   } : connection;
   const busy = !page && requesting;
   $(".simulation").dataset.state = state;
@@ -181,6 +181,7 @@ function renderFeedback() {
   $("#refresh span").textContent = busy ? "갱신 중" : "새로고침";
   $("#recovery").hidden = Boolean(page) || !$("#recovery").textContent;
   const empty = live() && !page.rows.length;
+  $("#analysis").hidden = historyView || empty || (!page && state === "pending");
   for (const selector of [".summary", ".panel", "footer"]) $(selector).hidden = empty || (!page && state === "pending");
   // sample이 있는 공정은 표 위의 #process-view, 그 밖의 공정은 표 아래의 #process-detail에 그린다.
   $("#process-detail").hidden = !live() || Boolean(page.sample);
@@ -236,13 +237,77 @@ function renderDashboard() {
   }
   if (live() || page?.sample) page.render($(page.sample ? "#process-view" : "#process-detail"));
   if (live() && !page.rows.length) {
+    FabTrend.dispose();
+    $("#analysis").replaceChildren();
     $("#current-status").textContent = "";
     return;
   }
+  const analysis = $("#analysis");
+  if (page === waferPage) waferAnalysis.render(analysis, processRows());
+  else if (page === oxidationPage) oxidationAnalysis.render(analysis, processRows());
+  else if (!historyView) renderOverview(analysis);
   renderSummary();
   renderTable();
   const status = page ? names[processRows().at(-1).level] : `활성 알람 ${latest().alarms}건`;
   $("#message").textContent = `${$("#source").textContent}. ${status}`;
+}
+
+// 라인 통계와 검사기의 5점 측정은 서로 다른 단위와 갱신 주기를 갖는다.
+// 맵을 따로 로드해 검사기 응답이 느리거나 비어 있어도 라인 차트를 사용할 수 있다.
+let mapRequest;
+let overviewMetric = "yield";
+async function showLatestMap(container) {
+  const message = text => {
+    container.innerHTML = `<div class="analysis-side map-message"><a href="#wafer">${text} ${icon("next")}</a></div>`;
+  };
+  if (!hosted) {
+    waferAnalysis.overview(container, WaferData.createSample().inspections);
+    return;
+  }
+  if (!container.firstChild) message("웨이퍼 검사 이력을 확인하고 있습니다.");
+  mapRequest?.abort();
+  const controller = new AbortController();
+  mapRequest = controller;
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch("/api/processes?view=history&equipment_id=INS-01&limit=20", {
+      cache:"no-store", signal:controller.signal
+    });
+    const data = await response.json();
+    if (mapRequest !== controller || !container.isConnected) return;
+    if (!response.ok || data.source !== "supabase" || !Array.isArray(data.items)) throw new Error("No inspection history");
+    const rows = data.items.filter(row => row.stage === "inspect" && Number.isFinite(Date.parse(row.measured_at)))
+      .map(row => ({...row, at:new Date(row.measured_at)})).sort((a,b) => a.at - b.at);
+    if (rows.length) waferAnalysis.overview(container, rows);
+    else message("웨이퍼 검사 대기 중");
+  } catch {
+    if (mapRequest === controller && container.isConnected) message("웨이퍼 맵을 불러오지 못했습니다. 검사 현황 보기");
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function renderOverview(analysis) {
+  if (!analysis.querySelector(".overview-trend")) {
+    analysis.innerHTML = `<div class="analysis-grid"><div class="overview-trend"></div>
+      <div class="wafer-overview"></div></div>`;
+  }
+  showLatestMap(analysis.querySelector(".wafer-overview"));
+  renderLineTrend();
+}
+
+function renderLineTrend() {
+  const column = overviewColumns.find(col => col.key === overviewMetric);
+  const rows = samples;
+  FabTrend.render($(".overview-trend"), {
+    scope:"overview", title:column.label, unit:column.unit, digits:column.digits ?? 1,
+    values:rows.map(row => row[column.key]), times:rows.map(row => row.at),
+    metric:column.key, options:overviewColumns, onMetric:key => {
+      overviewMetric = key;
+      renderLineTrend();
+      renderSummary();
+    }
+  });
 }
 
 // 종합 현황의 공정 카드. 저장 데이터가 있는 서버 화면에서만 보인다.
@@ -330,7 +395,7 @@ function chart({key, unit, bars}, values) {
       </linearGradient></defs>
       <path d="${path} L173 87 H${points[0][0]}Z" fill="url(#fill-${key})"/>
       <path d="${path}" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round"/>
-      <circle cx="173" cy="${last}" r="5" stroke="white" stroke-width="2" fill="currentColor"/>`;
+      <circle cx="173" cy="${last}" r="4" stroke="var(--panel)" stroke-width="2" fill="currentColor"/>`;
   }
   const description = `최근 ${values.length}회 측정 추이 · 최저 ${min}${unit}, 최고 ${max}${unit}`;
   return `<svg viewBox="0 0 180 90" role="img" aria-label="${description}" preserveAspectRatio="none"><title>${description}</title>${drawing}</svg>`;
@@ -358,13 +423,25 @@ function metricCard(column, rows, index) {
     <span class="danger"><b class="dot"></b>위험 <strong id="danger-count">${current.counts[2]}</strong></span>
     <span class="warning"><b class="dot"></b>주의 <strong id="warning-count">${current.counts[1]}</strong></span>` :
     comparison(column, values);
+  const choose = !page && !historyView;
   return `<article class="card ${alarms ? "alarms" : ["blue", "teal", "purple"][index]}">
+    ${choose ? `<button class="pick-trend" data-series="${key}" aria-label="${label} 추이 보기" aria-pressed="${key === overviewMetric}">${icon("next", 16)}</button>` : ""}
     <h2><i>${icon(column.icon, 21)}</i>${label}</h2>
     <p class="metric"><strong id="${alarms ? "alarms-count" : key}">${decimal(values.at(-1), digits)}</strong> ${unit}</p>
     <div id="${key}-change" class="comparison${alarms ? " counts" : ""}">${detail}</div>
     <div id="${key}-chart" class="chart">${chart(column, values.filter(Number.isFinite))}</div>
   </article>`;
 }
+
+$(".summary").onclick = e => {
+  const choice = e.target.closest("[data-series]");
+  if (!choice) return;
+  overviewMetric = choice.dataset.series;
+  renderLineTrend();
+  $(".summary").querySelectorAll("[data-series]").forEach(el =>
+    el.setAttribute("aria-pressed", String(el === choice)));
+  if ($(".overview-trend").getBoundingClientRect().bottom < 100) $(".overview-trend").scrollIntoView();
+};
 
 function renderSummary() {
   const rows = page ? processRows() : samples;
@@ -446,10 +523,13 @@ function renderTable() {
   $("#empty").hidden = rows.length > 0;
   if (activeFilter) $(`[data-filter="${activeFilter}"]`)?.focus({preventScroll:true});
   if (activeSort) $(`[data-sort="${activeSort}"]`)?.focus({preventScroll:true});
-  if (activeLine) ($(`[data-id="${activeLine}"] button`) || $('.filters [aria-pressed="true"]')).focus({preventScroll:true});
+  if (activeLine) ($(`[data-id="${CSS.escape(activeLine)}"] button`) || $('.filters [aria-pressed="true"]')).focus({preventScroll:true});
 }
 
 function switchView() {
+  FabTrend.dispose();
+  mapRequest?.abort();
+  $("#analysis").replaceChildren();
   const hash = location.hash;
   page = pages.get(hash);
   custom = customPages.get(hash);
@@ -458,11 +538,12 @@ function switchView() {
   sortKey = "";
   if ($("dialog").open) $("dialog").close();
   const route = page || custom || historyView ? hash : "#overview";
+  $("main").dataset.view = route.slice(1);
   document.querySelectorAll("nav a").forEach(link => {
     if (link.hash === route) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
-  const title = (page || custom)?.title || (historyView ? "알람 이력" : "반도체 공정 대시보드");
+  const title = (page || custom)?.title || (historyView ? "알람 이력" : "종합 현황");
   document.title = `${title} · FabScope`;
   $("h1").textContent = title;
   $("#criteria").hidden = Boolean(page && !page.criteria);

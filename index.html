@@ -3,28 +3,35 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101e34">
+  <meta name="theme-color" content="#101019">
   <title>반도체 공정 대시보드 · FabScope</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="ui/trend.css">
   <link rel="stylesheet" href="ui/wafer.css">
+  <link rel="stylesheet" href="ui/oxidation.css">
+  <link rel="stylesheet" href="ui/manage.css">
+  <link rel="stylesheet" href="ui/flow.css">
+  <script src="ui/trend.js" defer></script>
   <script src="ui/wafer-data.js" defer></script>
   <script src="ui/wafer.js" defer></script>
+  <script src="ui/wafer-map.js" defer></script>
   <script src="ui/oxidation.js" defer></script>
   <script src="ui/flow.js" defer></script>
   <script src="ui/manage-data.js" defer></script>
   <script src="ui/manage.js" defer></script>
   <script src="script.js" defer></script>
-  <link rel="stylesheet" href="ui/manage.css">
-  <link rel="stylesheet" href="ui/flow.css">
 </head>
 <body>
   <header class="topbar">
     <div class="wrap bar-inner">
       <a class="brand" href="#overview" aria-label="FabScope 공정 현황">
         <svg width="38" height="38" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-          <path d="M20 2 38 11.5 20 21 2 11.5Z" fill="#57e3e4"/>
-          <path d="m2 16 18 9.5L38 16v6l-18 9.5L2 22Z" fill="#39b8f5"/>
-          <path d="m2 26 18 9.5L38 26v4.5L20 40 2 30.5Z" fill="#5485ff"/>
+          <defs><linearGradient id="logo" x2="1" y2="1"><stop stop-color="#d1c4ff"/><stop offset="1" stop-color="#855bff"/></linearGradient></defs>
+          <g fill="url(#logo)">
+            <path d="M20 2 39 12 20 22 1 12Z"/>
+            <path d="m1 17 19 10 19-10v6L20 33 1 23Z" opacity=".82"/>
+            <path d="m1 27 19 10 19-10v3L20 40 1 30Z" opacity=".45"/>
+          </g>
         </svg>
         FabScope
       </a>
@@ -57,6 +64,7 @@
       <i data-icon="info"></i><span></span><button id="retry" class="btn" hidden>다시 시도</button>
     </div>
     <p id="recovery" role="status" hidden></p>
+    <section id="analysis" aria-label="공정 추이 분석" hidden></section>
     <div id="process-alert" role="status" hidden></div>
     <section class="summary" aria-label="주요 지표"></section>
     <div id="process-view" hidden></div>

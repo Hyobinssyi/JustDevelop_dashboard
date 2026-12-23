@@ -1,0 +1,262 @@
+"use strict";
+
+// 공정별 데이터와 표시 설정을 분리한다. 화면에는 분석 차트 하나만 활성화된다.
+window.FabTrend = (() => {
+  const preferences = new Map();
+  const finite = Number.isFinite;
+  const escape = text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const icons = {
+    signal: "M2 16h4l4-12 4 16 4-10 2 6h2",
+    expand: "M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5",
+    fold: "M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5",
+    arrow: "m6 9 6 6 6-6",
+    rise: "M5 19 19 5H7m12 0v12",
+    fall: "M5 5l14 14H7m12 0V7"
+  };
+  const svg = (key, size = 17) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="${icons[key]}"/></svg>`;
+  const mean = list => list.reduce((sum, value) => sum + value, 0) / list.length;
+  let observer;
+  let expanded = false;
+  let current;
+
+  function dispose() {
+    observer?.disconnect();
+    current = null;
+    expanded = false;
+    document.body.classList.remove("trend-open");
+  }
+
+  function expand(value) {
+    if (!current) return;
+    expanded = value;
+    const {root, button} = current;
+    root.classList.toggle("trend-large", value);
+    document.body.classList.toggle("trend-open", value);
+    button.innerHTML = svg(value ? "fold" : "expand");
+    button.title = value ? "차트 축소" : "차트 확대";
+    button.setAttribute("aria-label", button.title);
+    button.setAttribute("aria-expanded", String(value));
+  }
+
+  document.addEventListener("keydown", e => {
+    if (!expanded || !current) return;
+    if (e.key === "Escape") {
+      expand(false);
+      current.button.focus({preventScroll: true});
+    }
+    if (e.key === "Tab") {
+      const controls = [...current.root.querySelectorAll("select,button,[tabindex='0']")];
+      const first = controls[0], last = controls.at(-1);
+      if (e.shiftKey && document.activeElement === first || !e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    }
+  });
+
+  function render(root, config) {
+    observer?.disconnect();
+    const {scope = "overview", title, values, times, target, options, metric, onMetric, level,
+      digits = 1, unit, color = "#b298ff", selected = values.length - 1} = config;
+    if (!preferences.has(scope)) preferences.set(scope, {count: 0, average: true, goal: true});
+    const pref = preferences.get(scope);
+    const end = Math.min(selected + 1, values.length);
+    const ranges = (config.ranges || [5,10,20,60]).filter(n => n > 0 && n < values.length);
+    const count = ranges.includes(pref.count) ? pref.count : 0;
+    const start = count ? Math.max(0, end - count) : 0;
+    const points = values.slice(start, end);
+    const valid = points.filter(finite);
+    const last = points.at(-1);
+    const fmt = n => finite(n) ? n.toFixed(digits) : "—";
+    const change = last - points.at(-2);
+    const hasChange = finite(last) && finite(points.at(-2));
+    const targetSet = finite(target);
+    const stats = valid.length ? [
+      ["최고", Math.max(...valid)], ["최저", Math.min(...valid)],
+      targetSet ? ["목표", target] : ["평균", mean(valid)]
+    ] : [];
+    const windowSize = values.length > 30 ? 10 : 5;
+    const recent = points.map((_, i) => {
+      const offset = start + i + 1;
+      const slice = values.slice(Math.max(0, offset - windowSize), offset);
+      return slice.length === windowSize && slice.every(finite) ? mean(slice) : null;
+    });
+    const hasAverage = recent.some(finite);
+    const choose = options?.length > 1;
+    const fmtTime = i => time(new Date(times[i]));
+    const active = root.contains(document.activeElement) ? document.activeElement.dataset.pref : null;
+    root.classList.add("trend-panel");
+    root.style.setProperty("--series", color);
+    root.innerHTML = `
+      <div class="trend-header">
+        <label class="trend-select">${svg("signal", 21)}<span>${escape(title)}</span>
+          ${choose ? svg("arrow") + `<select aria-label="추이 항목" data-pref="metric">${options.map(o =>
+            `<option value="${escape(o.key)}" ${o.key === metric ? "selected" : ""}>${escape(o.label)}</option>`).join("")}</select>` : ""}
+        </label>
+        ${Number.isInteger(level) && level >= 0 && level <= 3 ? badge(level) : ""}
+        ${ranges.length ? `<div class="trend-ranges" role="group" aria-label="최근 측정 횟수">
+          ${[...ranges, 0].map(n => `<button data-pref="n${n}" data-range="${n}" aria-pressed="${count === n}">${n ? n + "회" : "전체"}</button>`).join("")}
+        </div>` : ""}
+        <button class="trend-expand" data-pref="expand"></button>
+      </div>
+      <div class="trend-quote">
+        <strong>${fmt(last)}<small>${escape(unit)}</small></strong>
+        <span class="trend-delta ${change < 0 ? "neg" : ""}"><small>직전 대비</small>
+          ${!hasChange ? "—" : (change === 0 ? "변동 없음" :
+            svg(change > 0 ? "rise" : "fall", 16) + (change > 0 ? "+" : "") + fmt(change) + (unit === "%" ? "%p" : ""))}
+        </span>
+        <div class="trend-stats">${stats.map(([label, v]) =>
+          `<div><span>${label}</span><b>${fmt(v)}</b></div>`).join("")}</div>
+      </div>
+      <div class="trend-area" data-pref="plot" tabindex="0" role="group" aria-label="${escape(title)} 추이. 좌우 방향키로 측정값 확인">
+        <svg aria-hidden="true"></svg>
+        <div class="trend-tip" role="status" hidden></div>
+        ${valid.length ? "" : "<p>표시할 측정값이 없습니다.</p>"}
+      </div>
+      <div class="trend-key">
+        <span><i></i>${escape(title)}</span>
+        ${hasAverage ? `<button data-pref="average" aria-pressed="${pref.average}"><i></i>이동평균 (${windowSize})</button>` : ""}
+        ${targetSet ? `<button data-pref="goal" aria-pressed="${pref.goal}"><i></i>목표선</button>` : ""}
+        <span class="trend-time">${icon("clock", 14)} ${end ? fmtTime(end - 1) : "—"} 기준</span>
+      </div>`;
+
+    const get = s => root.querySelector(s);
+    current = {root, button: get(".trend-expand")};
+    expand(expanded);
+    current.button.onclick = () => expand(!expanded);
+    if (choose) get("select").onchange = e => onMetric(e.target.value);
+    root.querySelectorAll("[data-range],.trend-key button").forEach(button => {
+      button.onclick = () => {
+        const {range, pref: key} = button.dataset;
+        if (range !== undefined) pref.count = Number(range);
+        else pref[key] = !pref[key];
+        render(root, config);
+      };
+    });
+    if (active || expanded) (get(`[data-pref="${active}"]`) || current.button).focus({preventScroll: true});
+    if (!valid.length) return;
+    const area = get(".trend-area");
+    const draw = () => plot(area, {points, recent, start, times, pref, color, target, digits, windowSize,
+      fmt, fmtTime, onSelect: config.onSelect, unit});
+    draw();
+    observer = new ResizeObserver(draw);
+    observer.observe(area);
+  }
+
+  function plot(area, {points, recent, start, times, pref, color, target, digits, windowSize, fmt, fmtTime, onSelect, unit}) {
+    const w = area.clientWidth, h = area.clientHeight;
+    if (w < 120 || h < 70) return;
+    const svg = area.querySelector("svg"), tip = area.querySelector(".trend-tip");
+    tip.hidden = true;
+    const scale = points.filter(finite);
+    if (pref.average) scale.push(...recent.filter(finite));
+    if (finite(target) && pref.goal) scale.push(target);
+    const min = Math.min(...scale), max = Math.max(...scale);
+    const gap = Math.max((max - min) * .10, 10 ** -digits);
+    const upper = max + gap, lower = min - gap;
+    const top = 14, bottom = h - 33, left = 9;
+    const tagWidth = Math.max(52, ...scale.map(v => fmt(v).length * 7 + 14));
+    const right = w - tagWidth - 4, tx = right - 13, n = points.length - 1;
+    const dates = times.slice(start, start + points.length).map(t => new Date(t).getTime());
+    const elapsed = dates[n] - dates[0];
+    const x = i => elapsed ? left + (tx - left) * (dates[i] - dates[0]) / elapsed : tx;
+    const y = v => top + (bottom - top) * (upper - v) / (upper - lower);
+    const tint = "#67d8eb";
+    const marker = (px, py) => `<circle cx="${px}" cy="${py}" r="10" fill="${color}" opacity=".18"/>
+      <circle cx="${px}" cy="${py}" r="4.7" fill="${color}" stroke="#f0edff" stroke-width="1.7"/>`;
+
+    // 실제 경과 시간에 맞춰 눈금을 그린다. 하루를 넘는 경우 날짜도 표시한다.
+    let grid = "";
+    const dateLabel = elapsed > 86400000;
+    const parts = Math.min(n, Math.max(1, Math.floor((tx - left) / (dateLabel ? 105 : 75))));
+    for (let k = 0; k <= parts; k++) {
+      const fraction = parts ? k / parts : 1;
+      const at = new Date(dates[0] + elapsed * fraction);
+      const text = dateLabel ? date(at).slice(5) + " " + time(at).slice(0, 5)
+        : time(at).slice(0, elapsed > 1800000 ? 5 : 8);
+      const xx = left + (tx - left) * fraction;
+      grid += `<path d="M${xx} ${top}V${bottom}" stroke="#ffffff0e"/>
+        <text x="${xx}" y="${h-10}" text-anchor="${fraction ? "middle" : "start"}">${text}</text>`;
+    }
+    const last = points[n], ly = finite(last) ? y(last) : -50;
+    const levels = Math.min(6, Math.max(2, Math.floor((bottom - top) / 42)));
+    const tick = Math.ceil((upper - lower) / levels * 10 ** digits) / 10 ** digits;
+    // 카운트 차트는 정수 눈금만 표시한다.
+    for (let i = 0; i <= levels; i++) {
+      const val = (Math.ceil(lower / tick) + i) * tick;
+      if (val > upper) break;
+      const yy = y(val);
+      grid += `<path d="M${left} ${yy}H${right}" stroke="#ffffff16" stroke-dasharray="3 4"/>`;
+      if (Math.abs(yy - ly) >= 18) grid += `<text x="${w-5}" y="${yy+4}" text-anchor="end">${fmt(val)}</text>`;
+    }
+
+    // 결측 구간을 임의의 값이나 선으로 채우지 않는다.
+    function series(values, average) {
+      let paths = "";
+      for (let i = 0; i <= n; i++) {
+        if (!finite(values[i])) continue;
+        const first = i;
+        let d = `M${x(i)} ${y(values[i])}`;
+        while (i < n && finite(values[i + 1])) {
+          i++;
+          d += `L${x(i)} ${y(values[i])}`;
+        }
+        if (first === i) paths += `<circle cx="${x(i)}" cy="${y(values[i])}" r="3" fill="${average ? tint : color}"/>`;
+        else if (average) paths += `<path d="${d}" fill="none" stroke="${tint}" stroke-width="1.7" stroke-linejoin="round"/>`;
+        else paths += `<path d="${d}V${bottom}H${x(first)}Z" fill="url(#trend-fill)"/>
+          <path d="${d}" class="trend-stroke" stroke-width="5" opacity=".40" filter="url(#trend-glow)"/>
+          <path d="${d}" class="trend-stroke" stroke-width="2.55"/>`;
+      }
+      return paths;
+    }
+
+    svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    svg.innerHTML = `<defs>
+      <linearGradient id="trend-fill" x1="0" x2="0" y1="0" y2="1">
+        <stop stop-color="${color}" stop-opacity=".38"/><stop offset=".65" stop-color="${color}" stop-opacity=".11"/>
+        <stop offset="1" stop-color="${color}" stop-opacity=".01"/>
+      </linearGradient>
+      <filter id="trend-glow" x="-10%" y="-15%" width="120%" height="130%"><feGaussianBlur stdDeviation="4"/></filter>
+      </defs>${grid}
+      ${pref.goal && finite(target) ? `<path d="M${left} ${y(target)}H${right}" stroke="#b9b7d4" opacity=".62" stroke-dasharray="7 6"/>` : ""}
+      ${series(points, false)}${pref.average ? series(recent, true) : ""}
+      ${finite(last) ? `<path d="M${left} ${ly}H${right}" stroke="${color}" stroke-dasharray="3 5" opacity=".56"/>
+        ${marker(tx, ly)}<rect x="${right}" y="${ly-11}" width="${tagWidth}" height="22" rx="5" fill="${color}"/>
+        <text x="${right + tagWidth/2}" y="${ly+4}" text-anchor="middle" class="trend-tag">${fmt(last)}</text>` : ""}
+      <g class="trend-cursor"></g>`;
+    const hair = svg.lastElementChild;
+    let index = n;
+    function read(i) {
+      index = Math.max(0, Math.min(i, n));
+      const px = x(index), value = points[index], avg = recent[index];
+      hair.innerHTML = `<path d="M${px} ${top}V${bottom}" stroke="#e1dcff" stroke-dasharray="3 4" opacity=".73"/>
+        ${finite(value) ? marker(px, y(value)) : ""}`;
+      tip.innerHTML = `${date(new Date(dates[index])).slice(5)} · ${fmtTime(start + index)}
+        <b>${fmt(value)} ${escape(unit)}</b>${pref.average && finite(avg) ? `MA ${windowSize}　${fmt(avg)}` : ""}`;
+      tip.hidden = false;
+      tip.style.left = Math.max(0, Math.min(w - tip.offsetWidth, px < w / 2 ? px + 15 : px - tip.offsetWidth - 15)) + "px";
+    }
+    const nearest = e => {
+      const px = e.clientX - area.getBoundingClientRect().left;
+      return points.reduce((j, _, i) => Math.abs(x(i) - px) < Math.abs(x(j) - px) ? i : j, 0);
+    };
+    const leave = () => { tip.hidden = true; hair.replaceChildren(); index = n; };
+    area.onpointermove = e => read(nearest(e));
+    area.onpointerleave = area.onblur = leave;
+    area.onclick = e => {
+      const i = nearest(e);
+      if (onSelect) onSelect(start + i);
+      else read(i);
+    };
+    area.onkeydown = e => {
+      if (e.key === "Escape") return leave();
+      if (e.key === "Enter" && onSelect) return onSelect(start + index);
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+      e.preventDefault();
+      read({ArrowLeft:index - 1, ArrowRight:index + 1, Home:0, End:n}[e.key]);
+    };
+  }
+  return {render, dispose};
+})();

@@ -1,0 +1,156 @@
+/* 시안 04의 공통 분석 영역 */
+#analysis { margin-top: 16px; }
+#analysis .analysis-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) minmax(315px, 1fr);
+  gap: 18px;
+}
+.analysis-side, .trend-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  min-width: 0;
+}
+.trend-panel {
+  display: flex;
+  flex-direction: column;
+  padding: 21px 24px 15px;
+  min-height: clamp(410px, 52vh, 580px);
+  background: linear-gradient(135deg, #1e1b31, #151520 52%);
+  container-type: inline-size;
+}
+.trend-header, .trend-quote, .trend-stats, .trend-select, .trend-delta,
+.trend-ranges, .trend-key, .trend-key span { display: flex; align-items: center; }
+.trend-header { gap: 12px; }
+.trend-select {
+  position: relative;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -.04em;
+  gap: 9px;
+  min-width: 0;
+}
+.trend-select > svg { color: var(--series); }
+.trend-select > svg:last-of-type:not(:first-child) { color: var(--muted); }
+.trend-select select {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  width: 100%;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.trend-select:focus-within, .trend-area:focus-visible { outline: 2px solid var(--violet); outline-offset: 3px; }
+.trend-header .badge { font-size: 11px; padding: 4px 9px; border-radius: 6px; white-space: nowrap; }
+.trend-header .badge .dot { display: none; }
+.trend-ranges {
+  background: #0f0f19;
+  border: 1px solid #ffffff0c;
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+  margin-left: auto;
+}
+.trend-ranges button { padding: 6px 12px; font-size: 12px; border-radius: 7px; color: var(--muted); font-weight: 550; }
+.trend-ranges button:hover, .trend-expand:hover { color: white; background: #ffffff0d; }
+.trend-ranges [aria-pressed=true] { background: #382e57; color: #d3c2ff; }
+.trend-expand { width: 34px; height: 34px; border: 1px solid #ffffff1a; color: var(--muted); border-radius: 9px; }
+.trend-header:not(:has(.trend-ranges)) .trend-expand { margin-left: auto; }
+.trend-quote { gap: 14px; margin: 10px 0; }
+.trend-quote > strong { font-size: clamp(36px,3.3vw,60px); font-weight: 610; letter-spacing: -.045em; line-height: 1.15; }
+.trend-quote strong small { font-size: 19px; color: var(--muted); margin-left: 6px; font-weight: 450; letter-spacing: -.025em; }
+.trend-delta { color: var(--teal); gap: 4px; white-space: nowrap; font-size: 14px; font-weight: 560; }
+.trend-delta.neg { color: var(--red); }
+.trend-delta small, .trend-stats span { color: var(--muted); font-weight: 400; font-size: 12px; }
+.trend-stats { gap: clamp(17px,2vw,38px); margin-left: auto; }
+.trend-stats span { display: block; margin-bottom: 3px; }
+.trend-stats b { font-size: 15px; font-weight: 560; }
+.trend-area { position: relative; flex: 1; min-height: 170px; margin: 4px -8px 0 -6px; cursor: crosshair; touch-action: pan-y; }
+.trend-area > svg { position: absolute; width: 100%; height: 100%; overflow: visible; }
+.trend-area text { font-size: 12px; letter-spacing: .01em; fill: #a3a0bb; }
+.trend-area .trend-tag { fill: #19162c; font-weight: 700; }
+.trend-stroke { stroke: var(--series); fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.trend-tip {
+  position: absolute;
+  top: 10px;
+  background: #191927f7;
+  box-shadow: 0 8px 30px #0908137a;
+  border: 1px solid #48445d;
+  padding: 11px 14px;
+  border-radius: 10px;
+  white-space: nowrap;
+  pointer-events: none;
+  color: #cdc9e6;
+  font-size: 12px;
+}
+.trend-tip b { display: block; margin-block: 3px; color: #f3f0ff; font-size: 15px; }
+.trend-area p, .map-message { height: 100%; display: grid; place-items: center; padding: 18px; font-size: 14px; color: var(--muted); }
+.trend-area p { position: absolute; inset: 0; }
+.trend-key { border-top: 1px solid var(--line); padding-top: 12px; gap: 19px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.trend-key span, .trend-key button { gap: 7px; }
+.trend-key i { width: 17px; height: 2px; border-radius: 1px; background: var(--series); }
+.trend-key [data-pref=average] i { background: #67d8eb; }
+.trend-key [data-pref=goal] i { background: none; height: 0; border-top: 2px dashed #9895ad; }
+.trend-key [aria-pressed=false] { text-decoration: line-through; opacity: .72; }
+.trend-key button:hover { color: white; }
+.trend-time { margin-left: auto; }
+.trend-panel.trend-large {
+  position: fixed;
+  inset: 2.5vw;
+  z-index: 20;
+  min-height: 0;
+  overflow: auto;
+  box-shadow: 0 0 0 150vmax #080812ed;
+}
+body.trend-open { overflow: hidden; }
+body.trend-open main > :not(#analysis), body.trend-open .analysis-side, body.trend-open .topbar { pointer-events: none; }
+@container (max-width: 670px) {
+  .trend-header { gap: 7px; }
+  .trend-select { gap: 5px; font-size: 16px; }
+  .trend-ranges button { padding-inline: 8px; }
+  .trend-stats { gap: 16px; }
+  .trend-quote { gap: 10px; }
+  .trend-delta small, .trend-key .trend-time { display: none; }
+  .trend-key { gap: 11px; }
+}
+@container (max-width: 545px) {
+  .trend-header, .trend-quote { flex-wrap: wrap; }
+  .trend-ranges { width: 100%; order: 3; margin: 0; }
+  .trend-ranges button { flex: 1; }
+  .trend-expand { margin-left: auto; width: 30px; height: 30px; }
+  .trend-quote { gap: 7px 10px; }
+  .trend-quote > strong { font-size: 31px; }
+  .trend-quote strong small { font-size: 15px; }
+  .trend-stats { width: 100%; justify-content: flex-start; gap: 12px; }
+  .trend-stats div { display: flex; gap: 4px; align-items: baseline; }
+  .trend-stats b, .trend-stats span { font-size: 11px; margin: 0; }
+  .trend-delta { font-size: 12px; }
+  .trend-key { font-size: 11px; gap: 6px 11px; }
+  .trend-key i { width: 11px; }
+  .trend-area text { font-size: 11px; }
+}
+@container (max-width: 335px) {
+  .trend-select > svg:first-child { display: none; }
+  .trend-select { font-size: 15px; }
+  .trend-key span, .trend-key button { gap: 4px; }
+  .trend-key { font-size: 10.5px; gap: 8px; }
+  .trend-stats { gap: 8px; }
+}
+@media (max-width: 1150px) {
+  .trend-panel { padding: 17px 18px 14px; }
+  #analysis .analysis-grid { gap: 13px; }
+}
+@media (max-width: 900px) {
+  #analysis .analysis-grid { grid-template-columns: minmax(0, 1fr); }
+  .trend-panel { min-height: 440px; }
+  .map-message { min-height: 120px; }
+}
+@media (max-width: 600px) {
+  #analysis { margin-top: 12px; }
+  .trend-panel { padding: 14px; min-height: 410px; }
+}
+@media (max-height: 760px) and (min-width: 901px) {
+  .trend-quote { margin-block: 5px; }
+  .trend-panel { padding-block: 15px 12px; }
+}

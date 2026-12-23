@@ -10,6 +10,7 @@
 })(typeof self === "undefined" ? this : self, function () {
   const STEP = 30000;
   const WINDOW = 20; // 한 화면에 보여 줄 검사 수
+  const TREND_WINDOW = 120; // 분석 차트는 최근 120장. 기간은 실제 검사 시각으로 계산한다.
   // 등급 번호는 공통 화면(script.js)의 names 순서와 같다.
   const NORMAL = 0, WARNING = 1, DANGER = 2, UNKNOWN = 3;
 
@@ -122,18 +123,20 @@
   }
 
   function fromApi({equipment, latest, thresholds, history, polish, alarms, quality}, now = Date.now()) {
-    const inspections = history.filter(row => row.stage === "inspect").map(row => {
+    const trend = history.filter(row => row.stage === "inspect").map(row => {
       const levels = Object.fromEntries(ITEMS.map(metric =>
         [metric, LEVELS[row.assessments.find(a => a.metric === metric)?.level] ?? UNKNOWN]));
-      return {...row, ...findPolish(row, polish), levels, level: worst(Object.values(levels))};
+      return {...row, levels, level: worst(Object.values(levels))};
     }).sort((a, b) => ms(a.measured_at) - ms(b.measured_at));
+    // 연마 이력과 대조하는 표·요약은 기존 20장, 위치별 두께 분석은 검사 원본 전체를 사용한다.
+    const inspections = trend.slice(-WINDOW).map(row => ({...row, ...findPolish(row, polish)}));
 
     const recent = alarms.filter(a => ITEMS.includes(a.metric) && (!a.cleared_at || ms(a.cleared_at) >= now - PERIOD));
     return {
       period: "최근 1시간",
       criteria: currentCriteria(thresholds, now),
       equipment: equipment.map(item => equipmentState(item, latest, now)),
-      inspections,
+      inspections, trend,
       alarms: recent.map(alarm => {
         // 같은 알람에 연결된 판정에서 등급이 바뀐 시점만 남긴다.
         const linked = inspections.flatMap(row => row.assessments.filter(a => a.alarm_id === alarm.alarm_id)
@@ -181,9 +184,10 @@
 
   function createSample(now = Date.now()) {
     const last = Math.floor(now / STEP);
+    const trend = Array.from({length: TREND_WINDOW}, (_, i) =>
+      evaluate(sampleInspection(last - TREND_WINDOW + 1 + i), sampleCriteria));
     // 화면 구간 직전에 시작된 알람의 발생 시각도 맞도록 두 배 구간을 판정한다.
-    const history = Array.from({length: WINDOW * 2}, (_, i) =>
-      evaluate(sampleInspection(last - WINDOW * 2 + 1 + i), sampleCriteria));
+    const history = trend.slice(-WINDOW * 2);
     return {
       criteria: sampleCriteria,
       period: "최근 20분",
@@ -194,11 +198,11 @@
         {id: "POL-01", name: "연마기", readings: [{label: "압력", value: pressure(last), unit: "kPa"}]},
         {id: "INS-01", name: "두께 검사기", readings: [{label: "두께", value: history.at(-1).thickness_um ?? "—", unit: "µm"}]}
       ].map(item => ({...item, stage: STAGES[item.id], status: "running", last_at: iso(last)})),
-      inspections: history.slice(-WINDOW),
+      inspections: history.slice(-WINDOW), trend,
       alarms: deriveAlarms(history),
       quality: defectRate(history.slice(-WINDOW))
     };
   }
 
-  return {WINDOW, PERIOD, judge, evaluate, defectRate, deriveAlarms, fromApi, createSample, sampleCriteria};
+  return {WINDOW, TREND_WINDOW, PERIOD, judge, evaluate, defectRate, deriveAlarms, fromApi, createSample, sampleCriteria};
 });

@@ -1,0 +1,207 @@
+/* 산화 분석 · 배치 선택과 확산로 표시 */
+.ox-analysis, .ox-trend { min-width: 0; }
+.analysis-side.ox-map {
+  display: flex;
+  flex-direction: column;
+  padding: 21px 21px 16px;
+  color: var(--ink);
+  background: radial-gradient(ellipse at 53% 43%, #36235685, transparent 62%), var(--panel);
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.ox-map-header, .ox-map-header h2, .ox-picker, .ox-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.ox-map-header, .ox-picker { justify-content: space-between; }
+.ox-map-header h2 { margin: 0; font-size: 17px; font-weight: 650; white-space: nowrap; }
+.ox-map-header h2 svg { width: 21px; color: var(--violet); }
+.ox-map-header span {
+  color: #bab6d5;
+  font: 11px "Cascadia Mono", Consolas, monospace;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.ox-tube { min-height: 190px; flex: 1; display: grid; align-items: center; margin: 10px -12px; }
+.ox-tube svg { display: block; width: 100%; max-height: 300px; margin: auto; }
+.ox-map dl { display: grid; grid-template-columns: 1fr 1fr; margin: 0; padding-bottom: 15px; text-align: center; }
+.ox-map dl div + div { border-left: 1px solid #38364a; }
+.ox-map dt { font-size: 12px; color: var(--muted); }
+.ox-map dd { font-size: 20px; font-weight: 600; margin: 2px 0 0; line-height: 1.25; }
+.ox-map small { font-size: 13px; color: var(--muted); font-weight: 400; }
+.ox-picker { border-top: 1px solid var(--line); padding-top: 12px; }
+.ox-picker button {
+  color: #b4b2ce;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  border: 1px solid #ffffff1a;
+  background: transparent;
+}
+.ox-picker button:last-child svg { transform: rotate(180deg); }
+.ox-picker button:hover:enabled { background: #ffffff0a; color: var(--ink); }
+.ox-picker button:disabled { opacity: .36; cursor: default; }
+.ox-picker div { min-width: 0; text-align: center; }
+.ox-picker strong { display: block; font-size: 13px; font-weight: 550; color: #e0def1; overflow-wrap: anywhere; }
+.ox-picker time { font-size: 12px; color: var(--muted); display: block; }
+
+/* 공정 상세와 종합 현황 카드 */
+.ox-furnaces, .ox-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 385px), 1fr));
+}
+.ox-furnaces:empty { display: none; }
+.ox-box {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 20px 22px;
+  color: var(--ink);
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.ox-box h2 { font-size: 17px; font-weight: 650; margin: 0 0 12px; }
+button.ox-box { position: relative; display: grid; justify-content: start; justify-items: start; gap: 4px; padding-right: 44px; }
+button.ox-box strong { font-size: 16px; }
+button.ox-box::after {
+  content: "";
+  position: absolute;
+  top: 22px;
+  right: 22px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid #727086;
+}
+button.ox-box[aria-pressed=true]::after {
+  border-color: var(--violet);
+  background: var(--violet);
+  box-shadow: 0 0 12px #b69bff88;
+}
+button.ox-box:hover, .ox-card:hover { border-color: #6c5c94; }
+button.ox-box[aria-pressed=true] {
+  background: linear-gradient(120deg, #2b2245, var(--panel));
+  border-color: #8a71ca;
+}
+.ox-methods {
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  width: fit-content;
+  border-radius: 11px;
+  background: #10101b;
+  border: 1px solid var(--line);
+}
+.ox-methods .btn { border: 0; border-radius: 8px; background: none; padding: 6px 20px; color: var(--muted); height: auto; }
+.ox-methods .btn[aria-pressed=true] { background: #382e57; color: #cfbdff; }
+.ox-methods .btn:hover { color: var(--ink); }
+.ox-box p { margin: 0; color: #c9c7dc; font-size: 14px; line-height: 1.7; }
+.ox-box p + p { margin-top: 8px; }
+.ox-box p a { color: var(--violet); }
+.ox-box p a:hover { text-decoration: underline; }
+.ox-note, .ox-box .ox-note { color: var(--muted); font-size: 13px; }
+.ox-scroll { overflow: auto; max-height: 320px; scrollbar-width: thin; scrollbar-color: #49465e transparent; }
+.ox-scroll:focus-visible { outline: 2px solid var(--violet); }
+.ox-box .ox-scroll table { min-width: max-content; width: 100%; border-collapse: separate; border-spacing: 0; table-layout: auto; }
+.ox-box .ox-scroll :is(th, td) {
+  width: auto;
+  height: auto;
+  text-align: left;
+  padding: 11px 13px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ox-box .ox-scroll th {
+  background: #201f30;
+  color: #b3b1c9;
+  font-weight: 500;
+  position: sticky;
+  z-index: 1;
+  top: 0;
+}
+.ox-box .ox-scroll th:first-child { border-radius: 9px 0 0 9px; }
+.ox-box .ox-scroll th:last-child { border-radius: 0 9px 9px 0; }
+.ox-box .ox-scroll td { color: #e4e2f3; }
+.ox-box .ox-scroll tr:hover td { background: #bfa4ff07; }
+.ox-box .ox-scroll tr:last-child td { border-bottom: none; }
+.ox-box .ox-scroll td[colspan] { text-align: center; color: var(--muted); padding: 25px 0; }
+.ox-level {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.ox-normal { color: #68eac2; background: #47eeb217; }
+.ox-warning { color: #ffd089; background: #ffcc5519; }
+.ox-danger { color: #ff8da0; background: #fb658119; }
+.ox-pending { color: #c0b4ef; background: #b69bff19; }
+.ox-grid svg { display: block; width: 100%; height: auto; margin-top: 8px; }
+.ox-grid svg text { font-size: 13px; fill: #bcb9d3; }
+.ox-guide { fill: none; stroke: #ffffff20; stroke-dasharray: 3 5; }
+.ox-band { fill: #5fe1bf18; }
+.ox-line { fill: none; stroke: var(--violet); stroke-width: 2.5; stroke-linejoin: round; }
+.ox-grid .ox-fill-normal { fill: var(--violet); }
+.ox-fill-normal { fill: #68eac2; }
+.ox-fill-warning { fill: #ffd089; }
+.ox-fill-danger { fill: #ff8da0; }
+.ox-fill-pending { fill: #aaa4c7; }
+.ox-box form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  align-items: end;
+  gap: 14px;
+  margin: 18px 0;
+}
+.ox-box form label { display: grid; min-width: 0; gap: 6px; font-size: 13px; color: var(--muted); }
+.ox-box form p { grid-column: 1 / -1; color: #e6d8ff; }
+.ox-box form p:empty { display: none; }
+.ox-box input, .ox-box select {
+  height: 39px;
+  min-width: 0;
+  width: 100%;
+  background: #10101b;
+  border: 1px solid #37354a;
+  border-radius: 8px;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--ink);
+}
+.ox-box input:disabled { opacity: .48; }
+.ox-box form .btn { height: 39px; border: 1px solid #594684; background: #382e57; color: #cfbdff; }
+.ox-box form .btn:hover { background: #47386d; color: var(--ink); }
+.ox-card { display: block; text-decoration: none; height: 100%; background: linear-gradient(125deg, #1b192d, var(--panel)); }
+.ox-card h2 { margin-bottom: 6px; }
+.ox-card dl { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 14px 0; }
+.ox-card dt { color: var(--muted); font-size: 13px; }
+.ox-card dd { margin: 0; font-size: 20px; font-weight: 600; }
+@media (min-width: 600px) { .ox-box .ox-wide { grid-column: span 2; } }
+@media (max-width: 900px) {
+  .ox-tube svg { max-height: 230px; }
+  .ox-picker strong, .ox-picker time { display: inline; }
+  .ox-picker time { margin-left: 8px; }
+}
+@media (max-width: 560px) {
+  .ox-box, .analysis-side.ox-map { padding: 15px; }
+  .ox-map-header h2 { font-size: 16px; }
+  .ox-tube { margin: 12px -8px; min-height: 145px; }
+  .ox-map dd { font-size: 18px; }
+  .ox-picker strong, .ox-picker time { display: block; }
+  .ox-picker time { margin-left: 0; }
+  .ox-card dl { gap: 8px 15px; }
+  .ox-card dt { font-size: 12px; }
+  .ox-card dd { font-size: 16px; }
+  .ox-grid svg text { font-size: 16px; }
+}

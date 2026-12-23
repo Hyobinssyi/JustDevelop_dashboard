@@ -25,7 +25,8 @@ const oxidationPage = (() => {
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g,
     (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
   const tag = (level) => `<span class="ox-level ox-${level}">${LEVEL[level]}</span>`;
-  const clock = (at) => at ? new Date(at).toLocaleTimeString("ko-KR", {hour12: false}) : "—";
+  const clockFormat = new Intl.DateTimeFormat("en-GB", {timeStyle: "medium", timeZone: "Asia/Seoul"});
+  const clock = (at) => at ? clockFormat.format(new Date(at)) : "—";
   const fixed = (value, digits = 1) => Number.isFinite(value) ? value.toFixed(digits) : "—";
   const worst = (levels) => levels.reduce((a, b) => RANK[b] > RANK[a] ? b : a, "normal");
 
@@ -61,13 +62,24 @@ const oxidationPage = (() => {
 
   // 공통 카드·표가 쓰는 행: 선택한 방식의 검사 완료 배치, 오래된 순서.
   function updateRows() {
-    page.rows = batches.filter((b) => b.method === method && complete(b)).reverse().map((b) => ({
-      at: new Date(b.done),
-      furnace_temp_c: Math.max(...b.signals.filter((s) => s.stage === "hold").map((s) => s.temp)),
-      oxide_thickness_nm: b.positions.middle.value,
-      nonuniformity_pct: Math.round(b.nonuniformity.value * 100) / 100,
-      level: RANK[worst(b.levels)]
-    }));
+    page.rows = batches.filter((b) => b.method === method && complete(b)).reverse().map((b) => {
+      const hold = b.signals.filter((s) => s.stage === "hold" && Number.isFinite(s.temp));
+      const hottest = hold.reduce((a, s) => !a || s.temp > a.temp ? s : a, null);
+      const rank = (state) => LEVEL[state] && state !== "pending" ? RANK[state] : 3;
+      return {
+        at: new Date(b.done),
+        batchId: b.id, positions: b.positions,
+        furnace_temp_c: hottest?.temp ?? null,
+        oxide_thickness_nm: b.positions.middle.value,
+        nonuniformity_pct: Number.isFinite(b.nonuniformity.value) ? Math.round(b.nonuniformity.value * 100) / 100 : null,
+        levels: {
+          furnace_temp_c: rank(hottest?.level),
+          oxide_thickness_nm: rank(b.positions.middle.level),
+          nonuniformity_pct: rank(b.nonuniformity.level)
+        },
+        level: RANK[worst(b.levels)]
+      };
+    });
   }
 
   async function get(url) {
@@ -111,7 +123,8 @@ const oxidationPage = (() => {
   function frame(min, max, band, content, label) {
     const y = (v) => 180 - (Math.min(max, Math.max(min, v)) - min) / (max - min) * 160;
     const axis = [min, (min + max) / 2, max]
-      .map((v) => `<text x="44" y="${y(v) + 4}" text-anchor="end">${Math.round(v * 10) / 10}</text>`).join("");
+      .map((v) => `<path class="ox-guide" d="M50 ${y(v)}H590"/>
+        <text x="44" y="${y(v) + 4}" text-anchor="end">${Math.round(v * 10) / 10}</text>`).join("");
     const shade = `<rect class="ox-band" x="50" width="540" y="${y(band[1])}" height="${y(band[0]) - y(band[1])}"/>`;
     return `<svg viewBox="0 0 600 210" role="img" aria-label="${esc(label)}">${shade}${axis}${content(y)}</svg>`;
   }
@@ -121,10 +134,11 @@ const oxidationPage = (() => {
     const limit = batch && rule("furnace_temp_c", batch.method);
     if (!batch?.signals.length || !limit) return '<p class="ox-note">표시할 온도 데이터가 없습니다.</p>';
     const x = (s) => 50 + s.elapsed / 570 * 540;
-    return `<p class="ox-note">${esc(batch.id)} · ${METHOD[batch.method]} · 띠는 산화 유지 정상 범위</p>` +
+    return `<p class="ox-note">${esc(batch.id)} · ${METHOD[batch.method]} · 유지 정상 범위 ${limit.target} ± ${limit.normal_limit} °C</p>` +
       frame(550, 1050, [limit.target - limit.normal_limit, limit.target + limit.normal_limit], (y) =>
         `<polyline class="ox-line" points="${batch.signals.map((s) => `${x(s)},${y(s.temp)}`).join(" ")}"/>` +
-        batch.signals.map((s) => `<circle class="ox-fill-${s.level || "normal"}" cx="${x(s)}" cy="${y(s.temp)}" r="4"><title>${clock(s.at)} ${s.temp} °C</title></circle>`).join(""),
+        batch.signals.map((s) => `<circle class="ox-fill-${s.level || "normal"}" cx="${x(s)}" cy="${y(s.temp)}" r="4"><title>${clock(s.at)} ${s.temp} °C</title></circle>`).join("") +
+        [0, 180, 360, 540].map((t) => `<text x="${x({elapsed:t})}" y="201" text-anchor="middle">${t / 60}분</text>`).join(""),
       "확산로 온도 추이");
   }
 
@@ -138,7 +152,7 @@ const oxidationPage = (() => {
         Object.keys(POSITION).map((key, i) => {
           const {value, level} = batch.positions[key];
           const x = 110 + i * 170;
-          return `<rect class="ox-fill-${level}" x="${x}" y="${y(value)}" width="80" height="${180 - y(value)}"/>
+          return `<rect class="ox-fill-${level}" rx="5" x="${x}" y="${y(value)}" width="80" height="${180 - y(value)}"/>
             <text x="${x + 40}" y="${y(value) - 6}" text-anchor="middle">${fixed(value)} ${LEVEL[level]}</text>
             <text x="${x + 40}" y="200" text-anchor="middle">${POSITION[key]}</text>`;
         }).join(""), "위치별 산화막 두께 비교");
@@ -152,7 +166,7 @@ const oxidationPage = (() => {
         <button class="btn" data-method="dry">건식</button><button class="btn" data-method="wet">습식</button>
       </div>
       <div class="ox-grid">
-        <article class="ox-box"><h2>확산로 온도</h2><div data-part="temperature"></div></article>
+        <article class="ox-box"><h2>최신 배치 확산로 온도</h2><div data-part="temperature"></div></article>
         <article class="ox-box"><h2>위치별 산화막 두께</h2><div data-part="positions"></div></article>
       </div>
       <article class="ox-box"><h2>LOT 흐름</h2><div class="ox-scroll" tabindex="0"><table>
@@ -197,10 +211,12 @@ const oxidationPage = (() => {
       const button = event.target.closest("button[data-furnace], button[data-method]");
       if (!button) return;
       if (button.dataset.method) {
+        selectedAt = null;
         method = button.dataset.method;
         updateRows();
         renderDashboard();
       } else if (button.dataset.furnace !== furnace) {
+        selectedAt = null;
         furnace = button.dataset.furnace;
         page.rows = [];
         batches = [];
@@ -308,12 +324,153 @@ const oxidationPage = (() => {
     }
   }
 
-  const page = {    title: "산화 공정",
+  // 확산로 안에서 입구, 중앙, 출구에 놓인 세 장의 측정값을 보여준다.
+  // 파일 시연에서만 비균일도 공식에 맞는 좌우 대칭 예시를 만든다.
+  function positionsFor(row) {
+    if (location.protocol !== "file:") return row.positions || {};
+    const center = row.oxide_thickness_nm;
+    const spread = center * row.nonuniformity_pct / 100;
+    return Object.fromEntries(Object.keys(POSITION).map((key, i) => {
+      const value = center + (i - 1) * spread;
+      const deviation = Math.abs(value - 100);
+      return [key, {value, level: deviation > 5 ? "danger" : deviation > 3 ? "warning" : "normal"}];
+    }));
+  }
+
+  const furnaceIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="4"/><path d="M7 8v8m5-8v8m5-8v8"/></svg>';
+  const chevron = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>';
+  const positionColors = ["#58ded2", "#b49aff", "#f193ca"];
+  function tube(positions) {
+    const zones = Object.keys(POSITION).map((key, i) => {
+      const x = 82 + 108 * i;
+      const color = positionColors[i];
+      const {value, level} = positions[key] || {};
+      const active = Number.isFinite(value);
+      const state = active && LEVEL[level] ? level : "pending";
+      return `<g transform="translate(${x} 0)" text-anchor="middle" color="${color}">
+        <g opacity="${active ? 1 : .28}">
+          <ellipse cx="3" cy="113" rx="16" ry="47" fill="currentColor" stroke="currentColor" fill-opacity=".17"/>
+          <ellipse cy="113" rx="16" ry="47" fill="url(#ox-wafer)" stroke="currentColor" stroke-width="1.4"/>
+          <ellipse cy="113" rx="13" ry="41" fill="none" stroke="currentColor" stroke-opacity=".6" stroke-dasharray="2 3"/>
+          <circle cy="113" r="12" fill="currentColor" fill-opacity=".35"/>
+          <circle cy="113" r="5.2" stroke="white" stroke-width="2" fill="currentColor"/>
+        </g>
+        <path d="M0 45V105 M0 127V179" fill="none" stroke="currentColor" stroke-dasharray="2 3"/>
+        <rect x="-42" y="6" width="84" height="39" rx="7" fill="#19182a" stroke="currentColor" stroke-opacity=".65"/>
+        <text y="21" fill="currentColor" font-size="12">${POSITION[key]}</text>
+        <text y="38" fill="#f8f6ff" font-size="16" font-weight="600">${fixed(value)}</text>
+        <text class="ox-fill-${state}" y="194" font-size="13" font-weight="600">${LEVEL[state]}</text>
+      </g>`;
+    }).join("");
+    const rings = Array.from({length:25}, (_, i) =>
+      `<ellipse cx="${46 + 12 * i}" cy="113" rx="16" ry="47" fill="url(#ox-disc)" stroke="#d6caff" stroke-opacity=".24"/>`
+    ).join("");
+    return `<svg viewBox="0 0 380 204" role="img" aria-label="확산로 입구, 중앙, 출구의 산화막 두께와 판정">
+      <defs>
+        <linearGradient id="ox-glass" x2="0" y2="1">
+          <stop stop-color="#a68ded" stop-opacity=".45"/><stop offset=".07" stop-color="#7d65be" stop-opacity=".08"/>
+          <stop offset=".22" stop-color="#d1d8ff" stop-opacity=".25"/><stop offset=".43" stop-color="#342861" stop-opacity=".17"/>
+          <stop offset=".93" stop-color="#463172" stop-opacity=".5"/><stop offset="1" stop-color="#ac88ff" stop-opacity=".35"/>
+        </linearGradient>
+        <linearGradient id="ox-disc"><stop stop-color="#100d24" stop-opacity=".75"/><stop offset="1" stop-color="#998af0" stop-opacity=".1"/></linearGradient>
+        <linearGradient id="ox-wafer" x2="1" y2=".75">
+          <stop stop-color="#44336f"/><stop offset=".35" stop-color="#bba9ff" stop-opacity=".8"/>
+          <stop offset=".6" stop-color="#4a428d" stop-opacity=".65"/><stop offset="1" stop-color="#31264a"/>
+        </linearGradient>
+      </defs>
+      <g fill="url(#ox-glass)" stroke="#988ad9" stroke-opacity=".6">
+        <path d="M30 56H350a20 57 0 0 1 0 114H30a20 57 0 0 1 0-114Z"/>
+        <ellipse cx="350" cy="113" rx="20" ry="57"/>
+        <path d="M27 64H349M23 74H345M23 151H346M27 161H349" stroke-opacity=".18"/>
+      </g>
+      ${rings}
+      <ellipse cx="30" cy="113" rx="20" ry="57" stroke="#bfb1ff" fill="url(#ox-glass)" stroke-opacity=".7"/>
+      <ellipse cx="30" cy="113" rx="17" ry="53" stroke="#8d80c6" fill="none"/>
+      ${zones}
+    </svg>`;
+  }
+
+  let analysisMetric = "oxide_thickness_nm";
+  let selectedAt = null;
+  function renderAnalysis(host, rows) {
+    if (!rows.length) {
+      host.replaceChildren();
+      return;
+    }
+    if (!host.querySelector(".ox-analysis")) {
+      host.innerHTML = `<div class="analysis-grid ox-analysis">
+        <div class="ox-trend"></div>
+        <section class="analysis-side ox-map"></section>
+      </div>`;
+    }
+    const chart = host.querySelector(".ox-trend");
+    const side = host.querySelector(".ox-map");
+    const options = page.columns.filter(({key}) => rows.some((row) => Number.isFinite(row[key])));
+    const column = options.find(({key}) => key === analysisMetric) || options[0];
+    if (!column) {
+      host.innerHTML = '<p class="ox-box ox-note">표시할 산화 측정값이 없습니다.</p>';
+      return;
+    }
+    const {key, label, unit, digits = 1} = column;
+    const lastValid = rows.findLastIndex((row) => Number.isFinite(row[key]));
+    const pinned = rows.findIndex((row) => +row.at === selectedAt);
+    const selected = pinned < 0 ? lastValid : pinned;
+    const row = rows[selected];
+    const jump = (index) => {
+      if (!rows[index]) return;
+      selectedAt = index === lastValid ? null : +rows[index].at;
+      renderAnalysis(host, rows);
+    };
+    const local = location.protocol === "file:";
+    const target = local ? {furnace_temp_c:1000, oxide_thickness_nm:100}[key] : rule(key)?.target;
+    let level = row.levels?.[key] ?? 3;
+    if (local) {
+      const deviation = key === "nonuniformity_pct" ? row[key] : Math.abs(row[key] - target);
+      const [normal, warning] = {nonuniformity_pct: [2,4], furnace_temp_c: [5,10], oxide_thickness_nm: [3,5]}[key];
+      level = deviation > warning ? 2 : deviation > normal ? 1 : 0;
+    }
+    const config = {
+      scope: "oxidation", title: label, unit, digits, selected,
+      values: rows.map((item) => item[key]), times: rows.map((item) => item.at),
+      target: Number.isFinite(target) ? target : undefined,
+      level,
+      metric: key, options: options.map(({key, label}) => ({key, label})),
+      onMetric(next) {
+        analysisMetric = next;
+        renderAnalysis(host, rows);
+      },
+      onSelect: jump
+    };
+    window.FabTrend.render(chart, config);
+    const datum = (name, value, unit, digits) => `<div><dt>${name}</dt><dd>${fixed(value, digits)} <small>${unit}</small></dd></div>`;
+    side.innerHTML = `
+      <div class="ox-map-header"><h2>${furnaceIcon}위치별 막 두께</h2><span>${esc(furnace)} &nbsp; / &nbsp; nm</span></div>
+      <div class="ox-tube">${tube(positionsFor(row))}</div>
+      <dl>
+        ${datum("유지 최고 온도", row.furnace_temp_c, "°C", 1)}
+        ${datum("비균일도", row.nonuniformity_pct, "%", 2)}
+      </dl>
+      <div class="ox-picker">
+        <button type="button" aria-label="이전 산화 배치" ${selected === 0 ? "disabled" : ""}>${chevron}</button>
+        <div><strong>${METHOD[method]} · ${esc(row.batchId || "시연 배치")}</strong><time>${clock(row.at)} KST</time></div>
+        <button type="button" aria-label="다음 산화 배치" ${selected === rows.length-1 ? "disabled" : ""}>${chevron}</button>
+      </div>`;
+    side.querySelectorAll("button").forEach((button, i) => {
+      button.onclick = () => {
+        jump(selected + (i ? 1 : -1));
+        const buttons = side.querySelectorAll("button");
+        (buttons[i].disabled ? buttons[1-i] : buttons[i]).focus({preventScroll:true});
+      };
+    });
+  }
+
+  const page = {
+    title: "산화 공정",
     panel: "산화 배치 기록",
     columns: [
       {key:"furnace_temp_c", label:"유지 최고 온도", unit:"°C", icon:"temp"},
       {key:"oxide_thickness_nm", label:"중앙 막 두께", unit:"nm", icon:"layers"},
-      {key:"nonuniformity_pct", label:"비균일도", unit:"%", changeUnit:"%p", icon:"trend"}
+      {key:"nonuniformity_pct", label:"비균일도", unit:"%", changeUnit:"%p", digits:2, icon:"trend"}
     ],
     // 파일로 직접 열었을 때의 건식 시연값: 유지 온도, 중앙 막 두께, 비균일도, 종합 등급.
     examples: [
@@ -326,7 +483,10 @@ const oxidationPage = (() => {
     status: {state: "pending", label: "연결 중", message: "산화 데이터를 불러오는 중입니다."},
     load,
     render,
-    card
+    card,
+    analysis: {render: renderAnalysis}
   };
   return page;
 })();
+
+const oxidationAnalysis = oxidationPage.analysis;
