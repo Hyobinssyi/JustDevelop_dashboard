@@ -2,6 +2,9 @@
 
 const $ = (selector) => document.querySelector(selector);
 const paths = {
+  wafer: '<circle cx="12" cy="12" r="9"/><path d="M4 9h16M4 15h16M9 4v16M15 4v16"/>',
+  layers: '<path d="m2 7 10-5 10 5-10 5-10-5zm0 5 10 5 10-5M2 17l10 5 10-5"/>',
+  gauge: '<path d="M3 18a10 10 0 1 1 18 0H3Zm9-5 4-5"/><circle cx="12" cy="13" r="1"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   bell: '<path d="M5 10a7 7 0 1 1 14 0c0 4 1 5 2 7H3c1-2 2-3 2-7Zm5 10a2.4 2.4 0 0 0 4 0"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',
@@ -26,8 +29,8 @@ document.querySelectorAll("[data-icon]").forEach(el => {
   el.innerHTML = icon(el.dataset.icon, el.closest(".card") ? 21 : el.closest("footer") ? 16 : 18);
 });
 
-const names = ["정상", "주의", "위험"];
-const styles = ["normal", "warning", "danger"];
+const names = ["정상", "주의", "위험", "판정 대기"];
+const styles = ["normal", "warning", "danger", "unknown"];
 const processes = [["포토", "Photo"], ["식각", "Etch"], ["증착", "Deposition"], ["연마", "CMP"]];
 const interval = 30000;
 const samples = [];
@@ -45,6 +48,41 @@ const metrics = [
   { key: "yield", label: "수율", unit: "%", status: v => v < 95 ? 2 : v < 97 ? 1 : 0 },
   { key: "temperature", label: "장비 온도", unit: "°C", status: v => v >= 80 ? 2 : v >= 75 ? 1 : 0 }
 ];
+const overviewColumns = [
+  {key:"yield", label:"평균 수율", unit:"%", changeUnit:"%p", icon:"trend"},
+  {key:"temperature", label:"평균 온도", unit:"°C", icon:"temp"},
+  {key:"alarms", label:"활성 알람", unit:"건", digits:0, icon:"ring", bars:true}
+];
+const pages = new Map([["#wafer", waferPage], ["#oxidation", oxidationPage]]);
+let page;
+const exampleHistory = new Map();
+
+function processRows() {
+  return exampleHistory.get(page).rows;
+}
+
+function refreshExample() {
+  const {columns, examples} = page;
+  // 직접 데이터를 만드는 공정은 오래된 순서의 행 전체를 돌려준다.
+  if (page.load) {
+    exampleHistory.set(page, {rows: page.load()});
+    return;
+  }
+  const state = exampleHistory.get(page) || {rows:[], cursor:0};
+  const now = Date.now();
+  // 다른 메뉴에 머문 동안 지나간 시점은 표시할 구간만 채운다.
+  const elapsed = state.rows.length ? now - state.rows.at(-1).at : interval * examples.length;
+  const count = Math.min(examples.length, Math.max(1, Math.floor(elapsed / interval)));
+  for (let i = count - 1; i >= 0; i--) {
+    const values = examples[state.cursor];
+    const row = {at:new Date(now - i * interval), level:values.at(-1)};
+    columns.forEach(({key}, index) => { row[key] = values[index]; });
+    state.rows.push(row);
+    if (state.rows.length > examples.length) state.rows.shift();
+    state.cursor = (state.cursor + 1) % examples.length;
+  }
+  exampleHistory.set(page, state);
+}
 
 // 한 라인에서 두 지표가 동시에 기준을 벗어나면 알람은 두 건으로 집계한다.
 function record(readings, at) {
@@ -114,11 +152,28 @@ const hosted = ["http:", "https:"].includes(location.protocol);
 let serverData = false;
 let requesting = false;
 
-function setSource(state, label, description) {
-  const indicator = $(".simulation");
-  indicator.dataset.state = state;
-  indicator.title = description;
+let connection = hosted
+  ? {state:"pending", label:"연결 중", message:"공정 데이터를 불러오는 중입니다."}
+  : {state:"local", label:"로컬 가상 데이터"};
+let lastRequest = 0;
+
+function renderFeedback() {
+  const {state, label, message} = page ? {
+    state: "preview", label: "로컬 시연 데이터",
+    message: "공정별 API 연결 전의 예시입니다. 종합 현황과 알람 이력에는 반영되지 않습니다."
+  } : connection;
+  const busy = !page && requesting;
+  $(".simulation").dataset.state = state;
   $("#source").textContent = label;
+  $("#feedback").hidden = !message;
+  $("#feedback").dataset.state = state;
+  $("#feedback span").textContent = message || "";
+  $("#retry").hidden = state !== "offline" || busy;
+  $("#refresh").disabled = busy;
+  $("#refresh").setAttribute("aria-busy", String(busy));
+  $("#refresh span").textContent = busy ? "갱신 중" : "새로고침";
+  $("#recovery").hidden = Boolean(page) || !$("#recovery").textContent;
+  for (const selector of [".summary", ".panel", "footer"]) $(selector).hidden = state === "pending";
 }
 
 // 시간과 측정값을 모두 확인한 후에만 화면의 데이터를 교체한다.
@@ -154,58 +209,75 @@ function applyReadings(data) {
   }
   const restored = data.samples.filter(sample => sample.recovered === true);
   const notice = $("#recovery");
-  notice.hidden = restored.length === 0;
+  // 화면별 표시 여부는 renderFeedback에서 결정한다.
   notice.textContent = restored.length
     ? `복구됨 · ${restored.length}건 · ${restored.map(sample => time(new Date(sample.at))).join(", ")}`
     : "";
   serverData = true;
 }
 
-async function refresh(initial = false) {
+function renderDashboard() {
+  renderFeedback();
+  for (const id of ["#process-alert", "#process-view"]) $(id).hidden = !page?.render;
+  if (!page && connection.state === "pending") {
+    $("#current-status").textContent = "";
+    $("#message").textContent = "";
+    return;
+  }
+  renderSummary();
+  page?.render?.(processRows(), $("#process-view"));
+  renderTable();
+  const status = page ? names[processRows().at(-1).level] : `활성 알람 ${latest().alarms}건`;
+  $("#message").textContent = `${$("#source").textContent}. ${status}`;
+}
+
+async function refresh() {
+  if (page) {
+    refreshExample();
+    renderDashboard();
+    return;
+  }
   if (requesting) return;
   if (!hosted) {
     simulate();
   } else {
     requesting = true;
-    $("#refresh").setAttribute("aria-busy", "true");
-    if (initial) setSource("pending", "가상 데이터 · 연결 중", "Supabase 연결 확인 중");
+    renderFeedback();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
     let unconfigured = false;
     try {
-      const response = await fetch("/api/readings", {cache: "no-store", signal: controller.signal});
+      const response = await fetch("/api/readings", {cache:"no-store", signal:controller.signal});
       const data = await response.json();
       if (!response.ok) {
         unconfigured = response.status === 503 && data?.error === "not_configured";
         throw new Error("Readings unavailable");
       }
       applyReadings(data);
-      setSource("online", "Supabase · 가상 데이터", "Supabase에서 가져온 가상 데이터입니다.");
+      connection = {state:"online", label:"Supabase · 가상 데이터"};
     } catch {
-      if (!serverData && !initial) simulate();
-      const reason = unconfigured ? "DB 미설정" : "DB 연결 오류";
-      const label = serverData ? "이전 가상값" : "로컬 가상값";
-      setSource("offline", `${label} · ${reason}`, serverData
-        ? "마지막으로 받은 데이터를 표시합니다. 새로고침으로 다시 연결할 수 있습니다."
-        : "브라우저에서 생성한 가상 데이터를 표시합니다.");
+      if (!serverData && lastRequest) simulate();
+      const reason = unconfigured ? "DB가 설정되지 않았습니다." : "서버 데이터를 가져오지 못했습니다.";
+      connection = {
+        state:"offline", label:serverData ? "이전 측정값" : "로컬 가상 데이터",
+        message: reason + (serverData ? " 마지막으로 받은 값을 표시합니다." : " 로컬 가상값을 표시합니다.")
+      };
     } finally {
       clearTimeout(timeout);
+      lastRequest = Date.now();
       requesting = false;
-      $("#refresh").removeAttribute("aria-busy");
     }
+    // 요청 도중 공정 메뉴로 이동했다면 현재 화면을 덮어쓰지 않는다.
+    if (page) return;
   }
-  renderSummary();
-  renderTable();
-  $("#message").textContent = `${$("#source").textContent}. 활성 알람 ${latest().alarms}건`;
+  renderDashboard();
 }
 
-// 세 차트 모두 같은 시점의 전체 라인 집계값을 사용한다.
-function chart(key) {
-  const values = samples.map(s => s[key]);
+function chart({key, unit, bars}, values) {
   const max = Math.max(...values);
   const min = Math.min(...values);
   let drawing;
-  if (key === "alarms") {
+  if (bars) {
     drawing = values.map((v, i) => {
       const h = 70 * v / Math.max(5, max);
       return `<rect x="${(20 - values.length + i) * 9}" y="${84-h}" width="5.8" height="${h}" rx="2.5" fill="currentColor" opacity="${i === values.length - 1 ? 1 : .38 + v * .09}"/>`;
@@ -227,30 +299,46 @@ function chart(key) {
       <path d="${path}" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round"/>
       <circle cx="173" cy="${last}" r="5" stroke="white" stroke-width="2" fill="currentColor"/>`;
   }
-  const unit = key === "alarms" ? "건" : key === "yield" ? "%" : "°C";
   const description = `최근 ${values.length}회 측정 추이 · 최저 ${min}${unit}, 최고 ${max}${unit}`;
-  $("#" + key + "-chart").innerHTML = `<svg viewBox="0 0 180 90" role="img" aria-label="${description}" preserveAspectRatio="none"><title>${description}</title>${drawing}</svg>`;
+  return `<svg viewBox="0 0 180 90" role="img" aria-label="${description}" preserveAspectRatio="none"><title>${description}</title>${drawing}</svg>`;
+}
+
+function comparison(column, values) {
+  if (values.length === 1) return "<span>첫 측정</span>";
+  if (!values.slice(-2).every(Number.isFinite)) return "<span>직전 비교 불가</span>";
+  const diff = round(values.at(-1) - values.at(-2));
+  const direction = diff > 0 ? "up" : "down";
+  const change = diff === 0 ? "<span>변동 없음</span>" :
+    `<span class="change-${direction}">${icon(direction, 15)}<span class="sr-only">${diff > 0 ? "상승" : "하락"}</span>${Math.abs(diff).toFixed(column.digits ?? 1)}${column.changeUnit || column.unit}</span>`;
+  return "직전 대비 " + change;
+}
+
+// 누락된 측정값은 0으로 채우지 않는다.
+const decimal = (value, digits) => Number.isFinite(value) ? value.toFixed(digits) : "—";
+
+function metricCard(column, rows, index) {
+  const {key, label, unit, digits = 1} = column;
+  const values = rows.map(row => row[key]);
+  const current = rows.at(-1);
+  const alarms = key === "alarms";
+  const detail = alarms ? `
+    <span class="danger"><b class="dot"></b>위험 <strong id="danger-count">${current.counts[2]}</strong></span>
+    <span class="warning"><b class="dot"></b>주의 <strong id="warning-count">${current.counts[1]}</strong></span>` :
+    comparison(column, values);
+  return `<article class="card ${alarms ? "alarms" : ["blue", "teal", "purple"][index]}">
+    <h2><i>${icon(column.icon, 21)}</i>${label}</h2>
+    <p class="metric"><strong id="${alarms ? "alarms-count" : key}">${decimal(values.at(-1), digits)}</strong> ${unit}</p>
+    <div id="${key}-change" class="comparison${alarms ? " counts" : ""}">${detail}</div>
+    <div id="${key}-chart" class="chart">${chart(column, values.filter(Number.isFinite))}</div>
+  </article>`;
 }
 
 function renderSummary() {
-  const current = latest();
-  for (const {key} of metrics) {
-    $("#" + key).textContent = current[key].toFixed(1);
-    chart(key);
-    if (samples.length === 1) {
-      $("#" + key + "-change").innerHTML = "<span>첫 측정</span>";
-      continue;
-    }
-    const diff = round(current[key] - samples.at(-2)[key]);
-    const direction = diff > 0 ? "up" : "down";
-    const change = diff === 0 ? "<span>변동 없음</span>" : `<span class="change-${direction}">${icon(direction, 15)}<span class="sr-only">${diff > 0 ? "상승" : "하락"}</span>${Math.abs(diff).toFixed(1)}${key === "yield" ? "%p" : "°C"}</span>`;
-    $("#" + key + "-change").innerHTML = `직전 대비 ${change}`;
-  }
-  $("#alarms-count").textContent = current.alarms;
-  $("#warning-count").textContent = current.counts[1];
-  $("#danger-count").textContent = current.counts[2];
-  chart("alarms");
-  $("#updated").textContent = time(current.at);
+  const rows = page ? processRows() : samples;
+  const columns = page ? page.columns : overviewColumns;
+  $(".summary").innerHTML = columns.map((column, i) => metricCard(column, rows, i)).join("");
+  $("#current-status").innerHTML = page ? badge(rows.at(-1).level) : "";
+  $("#updated").textContent = time(rows.at(-1).at);
 }
 
 let historyView = false;
@@ -280,9 +368,26 @@ function eventRow(e) {
     <td>${e.value}</td><td>${badge(e.level)}</td><td>${e.end ? eventTime(e.end) : "진행 중"}</td></tr>`;
 }
 
+function processRow(row) {
+  const cells = page.columns.map(({key, digits = 1}) =>
+    `<td><span class="${levelClass(row.levels?.[key])}">${decimal(row[key], digits)}</span></td>`);
+  const {item} = page;
+  const id = item && row[item.key];
+  const button = item ? `<td><button class="item" aria-haspopup="dialog" aria-label="${id} 상세 보기"><span class="full">${id}</span><span class="short">${item.short(row)}</span></button></td>` : "";
+  return `<tr${item ? ` data-id="${id}"` : ""}><td>${time(row.at)}</td>${button}${cells.join("")}<td>${badge(row.level)}</td></tr>`;
+}
+
+function processHeaders() {
+  const {item} = page;
+  const width = item ? 17 : 21;
+  const columns = page.columns.map(({key, label, unit}) => [`${label} (${unit})`, width, key]);
+  return [["측정 시각", item ? 15 : 21, "at"], ...(item ? [[item.label, 17]] : []), ...columns, ["상태", item ? 17 : 16]];
+}
+
 function rowsFor(index) {
   if (historyView) return events.filter(e => !index || (index === 1 ? !e.end : e.end));
-  const rows = latest().lines.filter(line => !index || line.level === index - 1);
+  const source = page ? processRows().slice().reverse() : latest().lines;
+  const rows = source.filter(line => !index || line.level === index - 1);
   return sortKey ? rows.sort((a, b) => order * (a[sortKey] - b[sortKey])) : rows;
 }
 
@@ -291,11 +396,11 @@ function renderTable() {
   const activeFilter = focus.dataset.filter;
   const activeSort = focus.dataset.sort;
   const activeLine = focus.closest("tr")?.dataset.id;
-  const labels = historyView ? ["전체", "진행 중", "종료"] : ["전체", ...names];
+  const labels = historyView ? ["전체", "진행 중", "종료"] : ["전체", ...names.slice(0, page?.pending ? 4 : 3)];
   $(".filters").innerHTML = labels.map((label, i) =>
     `<button data-filter="${i}" aria-pressed="${filter === i}">${label} <b>${rowsFor(i).length}</b></button>`).join("");
-  $("table").className = historyView ? "events" : "lines";
-  const headers = historyView ? eventHeaders : lineHeaders;
+  $("table").className = page ? "measurements" : historyView ? "events" : "lines";
+  const headers = page ? processHeaders() : historyView ? eventHeaders : lineHeaders;
   $("thead").innerHTML = "<tr>" + headers.map(([label, width, key]) => {
     const sorting = key === sortKey;
     const dir = sorting ? (order === 1 ? "ascending" : "descending") : "none";
@@ -304,7 +409,7 @@ function renderTable() {
       `<button data-sort="${key}">${label}<i>${icon(symbol, 16)}</i></button>` : label}</th>`;
   }).join("") + "</tr>";
   const rows = rowsFor(filter);
-  $("tbody").innerHTML = rows.map(historyView ? eventRow : lineRow).join("");
+  $("tbody").innerHTML = rows.map(page ? processRow : historyView ? eventRow : lineRow).join("");
   $("#empty").hidden = rows.length > 0;
   if (activeFilter) $(`[data-filter="${activeFilter}"]`)?.focus({preventScroll:true});
   if (activeSort) $(`[data-sort="${activeSort}"]`)?.focus({preventScroll:true});
@@ -312,16 +417,28 @@ function renderTable() {
 }
 
 function switchView() {
-  historyView = location.hash === "#alarms";
+  const hash = location.hash;
+  page = pages.get(hash);
+  historyView = hash === "#alarms";
   filter = 0;
   sortKey = "";
+  if ($("dialog").open) $("dialog").close();
+  const route = page || historyView ? hash : "#overview";
   document.querySelectorAll("nav a").forEach(link => {
-    if ((link.hash === "#alarms") === historyView) link.setAttribute("aria-current", "page");
+    if (link.hash === route) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
-  $("#panel-title").textContent = historyView ? "알람 이력" : "라인별 공정 현황";
+  const title = page?.title || (historyView ? "알람 이력" : "반도체 공정 대시보드");
+  document.title = `${title} · FabScope`;
+  $("h1").textContent = title;
+  $("#criteria").hidden = Boolean(page && !page.criteria);
+  $("#panel-title").textContent = page?.panel || (historyView ? "알람 이력" : "라인별 공정 현황");
   $(".table-scroll").scrollLeft = 0;
-  renderTable();
+  const due = at => $("#auto").checked && Date.now() - at >= interval;
+  if (page && (!exampleHistory.has(page) || due(processRows().at(-1).at))) refreshExample();
+  if (!page && !hosted && due(latest().at)) simulate();
+  renderDashboard();
+  if (!page && hosted && (!lastRequest || due(lastRequest))) refresh();
 }
 
 function showDetail(title, html) {
@@ -329,7 +446,7 @@ function showDetail(title, html) {
   $("#detail").innerHTML = html;
   $("dialog").showModal();
 }
-$("#criteria").onclick = () => showDetail("상태 판정 기준", `
+$("#criteria").onclick = () => showDetail("상태 판정 기준", page ? page.criteria() : `
   <div class="detail-row">${badge(0)}<p>수율 97% 이상, 온도 75°C 미만</p></div>
   <div class="detail-row">${badge(1)}<p>수율 95% 이상 97% 미만<br>또는 온도 75°C 이상 80°C 미만</p></div>
   <div class="detail-row">${badge(2)}<p>수율 95% 미만 또는 온도 80°C 이상</p></div>
@@ -338,6 +455,11 @@ $("#close").onclick = () => $("dialog").close();
 $("tbody").onclick = e => {
   const row = e.target.closest("[data-id]");
   if (!row) return;
+  if (page) {
+    const found = processRows().find(item => item[page.item.key] === row.dataset.id);
+    if (found) showDetail(row.dataset.id, page.detail(found));
+    return;
+  }
   const line = latest().lines[Number(row.dataset.id) - 1];
   const readings = metrics.map(({key, label, unit}) =>
     `<div class="detail-row">${label}<strong>${line[key].toFixed(1)}${unit}</strong>${badge(line.levels[key])}</div>`).join("");
@@ -363,14 +485,22 @@ $("thead").onclick = e => {
 
 $("#download").onclick = () => {
   const rows = rowsFor(filter);
-  const data = historyView ? [eventHeaders.map(h => h[0]), ...rows.map(e =>
-    [date(e.at) + " " + time(e.at), lineName(e.id), e.label, e.value, names[e.level], e.end ? date(e.end) + " " + time(e.end) : "진행 중"])]
-    : [["갱신 시각", "생산 라인", "공정", "수율(%)", "장비 온도(°C)", "알람(건)", "상태"], ...rows.map(line =>
+  let data;
+  if (page) {
+    data = [processHeaders().map(h => h[0]), ...rows.map(row =>
+      [date(row.at) + " " + time(row.at), ...(page.item ? [row[page.item.key]] : []), ...page.columns.map(({key}) => row[key]), names[row.level]])];
+  } else if (historyView) {
+    data = [eventHeaders.map(h => h[0]), ...rows.map(e =>
+      [date(e.at) + " " + time(e.at), lineName(e.id), e.label, e.value, names[e.level], e.end ? date(e.end) + " " + time(e.end) : "진행 중"])];
+  } else {
+    data = [["갱신 시각", "생산 라인", "공정", "수율(%)", "장비 온도(°C)", "알람(건)", "상태"], ...rows.map(line =>
       [date(latest().at) + " " + time(latest().at), lineName(line.id), processes[line.id-1][0], line.yield.toFixed(1), line.temperature.toFixed(1), line.alarms, names[line.level]])];
+  }
   const csv = "\uFEFF" + data.map(row => row.join(",")).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8;"}));
-  a.download = `FabScope_가상_${historyView ? "알람이력" : "공정현황"}_${date(latest().at)}.csv`;
+  const name = page ? "로컬시연_" + page.title : historyView ? "알람이력" : "공정현황";
+  a.download = `FabScope_가상_${name}_${date(page ? processRows().at(-1).at : latest().at)}.csv`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
@@ -381,6 +511,7 @@ function schedule() {
   if ($("#auto").checked) timer = setInterval(refresh, interval);
 }
 $("#auto").onchange = schedule;
+$("#retry").onclick = () => $("#refresh").click();
 $("#refresh").onclick = () => {
   refresh();
   schedule();
@@ -396,7 +527,5 @@ function updateClock() {
 window.addEventListener("hashchange", switchView);
 updateClock();
 setInterval(updateClock, 1000);
-renderSummary();
 switchView();
-if (hosted) refresh(true);
 schedule();
