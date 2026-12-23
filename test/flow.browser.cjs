@@ -1,0 +1,92 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+const { chromium } = require("playwright");
+
+const NOW = "2026-12-23T09:45:00Z";
+const reason = {metric: "etch_depth_nm", position: null, measured_at: "2026-12-23T09:19:30Z", value: 271.5, level: "danger",
+  unit: "nm", limit_unit: "nm", target: 300, normal_limit: 10, warning_limit: 20, version: 1};
+const row = (process, lot, minute, status, extra) => ({process, lot_id: lot, equipment_id: process.toUpperCase(), status, wafers: 6, passed: 6,
+  started_at: `2026-12-23T09:${String(minute).padStart(2, "0")}:00Z`, last_at: `2026-12-23T09:${String(minute + 4).padStart(2, "0")}:30Z`,
+  reasons: null, inspection: null, stopped_at: null, ...extra});
+const lots = [
+  row("wafer", "NEW", 40, "running"),
+  row("etch", "BAD", 15, "stopped", {reasons: [reason], inspection: reason, stopped_at: reason.measured_at}),
+  row("photo", "BAD", 10, "passed", {inspection: {...reason, metric: "cd_nm", value: 91, level: "normal", target: 90, normal_limit: 4, warning_limit: 8}}),
+  row("oxidation", "BAD", 5, "passed"),
+  row("oxidation", "OX10-LOT-OLD", 5, "passed"),
+  row("wafer", "BAD", 0, "passed")
+];
+
+async function open(t, hash, mode) {
+  const browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || "chrome"});
+  t.after(() => browser.close());
+  const p = await browser.newPage();
+  const errors = [];
+  p.on("pageerror", err => errors.push(err.message));
+  t.after(() => assert.deepEqual(errors, []));
+  p.setDefaultTimeout(5000);
+  await p.clock.install({time: new Date(NOW)});
+  await p.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (!url.pathname.startsWith("/api/")) return route.fulfill({path: path.join("dist", url.pathname)});
+    if (mode.fail || url.pathname !== "/api/processes") return route.fulfill({status: 503, json: {error: "database_unavailable"}});
+    const view = url.searchParams.get("view"), process = url.searchParams.get("process");
+    const items = view === "lots" ? lots.filter(item => !process || item.process === process)
+      : [0, 30].map(s => ({run_id: "1", lot_id: "BAD", stage: "expose", elapsed_s: 30 - s, exposure_mj_cm2: 30 + s / 100}));
+    return route.fulfill({json: {source: "supabase", items}});
+  });
+  await p.goto("https://dashboard.test/index.html" + hash);
+  return p;
+}
+
+test("LOT 추적은 멈춘 공정과 근거를 보여 주고 실패하면 이전 기록을 유지한다", async t => {
+  const mode = {};
+  const p = await open(t, "#flow", mode);
+  await p.waitForSelector(".flow-stop");
+  assert.equal(await p.locator(".flow-lot").count(), 2); // 웨이퍼 기록이 없는 이전 산화 배치는 빠진다
+  assert.match(await p.textContent(".flow-stop"), /식각 공정에서 중지[\s\S]+식각 깊이 271\.5 nm · 한계 300 nm ±20 nm \(v1\)/);
+  assert.equal(await p.locator('[data-lot="BAD"] .flow-step.passed').count(), 3);
+  assert.equal(await p.locator('[data-lot="BAD"] .flow-step.none').count(), 2);
+  await p.click('[data-filter-lot="active"]');
+  assert.deepEqual(await p.locator(".flow-lot b").allTextContents(), ["NEW"]);
+  await p.click('[data-filter-lot="stopped"]');
+  assert.deepEqual(await p.locator(".flow-lot b").allTextContents(), ["BAD"]);
+  await p.click('[data-step="etch"]');
+  assert.equal(await p.locator(".flow-plot .mark.danger").count(), 1);
+  await p.focus(".flow-plot svg");
+  await p.keyboard.press("ArrowRight");
+  assert.match(await p.textContent(".flow-tip:visible"), /271\.5 nm/);
+  mode.fail = true;
+  await p.clock.fastForward(30010);
+  await p.waitForSelector("[data-retry]");
+  assert.equal(await p.locator(".flow-lot").count(), 1);
+  mode.fail = false;
+  await p.click("[data-retry]");
+  await p.waitForSelector("[data-retry]", {state: "detached"});
+  for (const width of [320, 390, 768, 1366]) {
+    await p.setViewportSize({width, height: 800});
+    assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth), "flow " + width);
+    assert.ok(await p.evaluate(() => { const nav = document.querySelector("nav"); return nav.scrollWidth <= nav.clientWidth; }), "nav " + width);
+  }
+});
+
+test("종합 현황은 여섯 공정 카드를 같은 LOT 기록으로 표시한다", async t => {
+  const p = await open(t, "", {});
+  const cards = p.locator("#overview-processes .ox-card");
+  await cards.nth(5).waitFor();
+  assert.match(await cards.nth(3).textContent(), /식각 중지[\s\S]+271\.5 nm[\s\S]+최근 중지 BAD/);
+  assert.match(await cards.nth(5).textContent(), /CMP에 투입된 LOT가 없습니다/);
+  await cards.nth(3).click();
+  await p.waitForSelector(".flow-stop");
+  assert.ok(await p.isHidden("#overview-processes"));
+});
+
+test("파일로 열면 LOT 추적은 안내만 표시한다", async t => {
+  const browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || "chrome"});
+  t.after(() => browser.close());
+  const p = await browser.newPage();
+  await p.goto(pathToFileURL(path.resolve("dist/index.html")).href + "#flow");
+  assert.match(await p.textContent("#custom-view"), /배포된 주소에서/);
+});
