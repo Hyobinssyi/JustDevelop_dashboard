@@ -109,3 +109,29 @@ test("API 알람은 등급 변화와 시작 웨이퍼를 붙이고 1시간이 �
   assert.equal(outside.wafer_id, null);
   assert.deepEqual(outside.changes.map(change => change.value), [786]);
 });
+
+test("5점 맵 예시의 평균과 편차를 계산하고 빠진 측정점은 판정에서 제외한다", () => {
+  const sample = inspect("W-07", [775, 774, 777, 773, 776]);
+  assert.deepEqual([sample.thickness_um, sample.ttv_um, sample.level], [775, 4, NORMAL]);
+  const partial = {...api.history[1], points_um: [775, 774, null, 773, 776]};
+  const row = wafer.fromApi({...api, history:[partial]}, now).trend[0];
+  assert.equal(row.level, UNKNOWN);
+  assert.equal(row.thickness_um, null);
+  assert.equal(row.ttv_um, null);
+});
+
+test("선택한 검사에 저장된 기준 버전과 연마 압력은 최신 20장 밖에서도 유지된다", () => {
+  const thresholds = [
+    {...api.thresholds[1], threshold_id: "A", version: 1},
+    {...api.thresholds[1], threshold_id: "B", version: 2, target: 780, effective_from: at("36:00")}
+  ];
+  const row = inspected("38:30", "03", [{...verdict("danger", "normal")[0], threshold_id: "A", version: 1}]);
+  const history = [row, ...Array.from({length:20}, (_, i) => inspected("41:30", String(i + 4), []))];
+  const view = wafer.fromApi({...api, thresholds, history}, now);
+  assert.equal(view.inspections.length, 20);
+  assert.equal(view.criteria.thickness_um.target, 780);
+  assert.equal(view.trend[0].criteria.thickness_um.target, 775);
+  assert.equal(view.trend[0].criteria.thickness_um.version, 1);
+  assert.equal(view.trend[0].polish_pressure_kpa, 19.9);
+  assert.equal(view.trend[0].level, DANGER);
+});

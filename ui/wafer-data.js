@@ -21,6 +21,8 @@
 
   // 부동소수점 오차 때문에 경계값이 높은 등급으로 넘어가지 않게 한다.
   const clean = n => Math.round(n * 1e6) / 1e6;
+  const hasFive = points => Array.isArray(points) && points.length === 5 &&
+    points.every(p => Number.isFinite(p) && p > 0);
 
   function judge(value, limit) {
     if (!Number.isFinite(value) || !limit) return UNKNOWN;
@@ -33,15 +35,14 @@
 
   function evaluate(inspection, criteria) {
     const points = inspection.points_um;
-    const complete = Array.isArray(points) && points.length === 5 &&
-      points.every(p => Number.isFinite(p) && p > 0);
+    const complete = hasFive(points);
     const thickness_um = complete ? clean(points.reduce((a, b) => a + b, 0) / 5) : null;
     const ttv_um = complete ? clean(Math.max(...points) - Math.min(...points)) : null;
     const levels = {
       thickness_um: judge(thickness_um, criteria.thickness_um),
       ttv_um: judge(ttv_um, criteria.ttv_um)
     };
-    return {...inspection, complete, thickness_um, ttv_um, levels, level: worst(Object.values(levels))};
+    return {...inspection, criteria, complete, thickness_um, ttv_um, levels, level: worst(Object.values(levels))};
   }
 
   // 여러 항목을 벗어나도 웨이퍼 한 장은 한 번만 센다.
@@ -103,12 +104,19 @@
     };
   }
 
-  // 현재 적용 중인 버전만 쓴다. TTV처럼 목표가 없는 항목은 0을 기준으로 상한을 둔다.
-  function currentCriteria(thresholds, now) {
+  // 검사 결과에 저장된 기준을 우선한다. 연결 정보가 없을 때만 당시 유효한 기준을 찾는다.
+  function criteriaAt(thresholds, at, assessments = []) {
     return Object.fromEntries(ITEMS.map(metric => {
-      const rule = thresholds.filter(t => t.metric === metric && ms(t.effective_from) <= now)
-        .sort((a, b) => ms(b.effective_from) - ms(a.effective_from))[0];
-      return [metric, rule && {target: rule.target ?? 0, normal: rule.normal_limit, warning: rule.warning_limit}];
+      const saved = assessments.find(a => a.metric === metric);
+      const rule = thresholds.filter(t => {
+        if (t.metric !== metric) return false;
+        if (saved?.threshold_id != null) return String(t.threshold_id) === String(saved.threshold_id);
+        if (saved?.version != null) return t.version === saved.version;
+        return ms(t.effective_from) <= at;
+      }).sort((a, b) => ms(b.effective_from) - ms(a.effective_from))[0];
+      const limit = rule && {target: rule.target ?? 0, normal: rule.normal_limit, warning: rule.warning_limit};
+      if (rule?.version != null) limit.version = rule.version;
+      return [metric, limit];
     }));
   }
 
@@ -118,23 +126,28 @@
     const signals = [["와이어 속도", "wire_speed_m_s", "m/s"], ["이송 속도", "feed_mm_min", "mm/min"],
       ["압력", "polish_pressure_kpa", "kPa"], ["두께", "thickness_um", "µm"]];
     const status = !last ? "none" : now - ms(last.measured_at) > 10 * MINUTE ? "stale" : last.ended_at ? "idle" : "running";
-    return {id, name, stage: STAGES[id] ?? "단계 미등록", status, last_at: last?.measured_at ?? null,
+    return {id, name, stage: STAGES[id] ?? (last?.stage === "inspect" ? "검사" : "단계 미등록"), status, last_at: last?.measured_at ?? null,
       readings: signals.filter(([, key]) => Number.isFinite(last?.[key])).map(([label, key, unit]) => ({label, value: clean(last[key]), unit}))};
   }
 
   function fromApi({equipment, latest, thresholds, history, polish, alarms, quality}, now = Date.now()) {
     const trend = history.filter(row => row.stage === "inspect").map(row => {
+      const pointsValid = hasFive(row.points_um);
+      const assessments = row.assessments ?? [];
       const levels = Object.fromEntries(ITEMS.map(metric =>
-        [metric, LEVELS[row.assessments.find(a => a.metric === metric)?.level] ?? UNKNOWN]));
-      return {...row, levels, level: worst(Object.values(levels))};
+        [metric, pointsValid && Number.isFinite(row[metric])
+          ? LEVELS[assessments.find(a => a.metric === metric)?.level] ?? UNKNOWN : UNKNOWN]));
+      const criteria = criteriaAt(thresholds, ms(row.measured_at), assessments);
+      return {...row, ...findPolish(row, polish), assessments, criteria, levels, level: worst(Object.values(levels)),
+        complete: !Object.values(levels).includes(UNKNOWN),
+        thickness_um: pointsValid ? row.thickness_um : null, ttv_um: pointsValid ? row.ttv_um : null};
     }).sort((a, b) => ms(a.measured_at) - ms(b.measured_at));
-    // 연마 이력과 대조하는 표·요약은 기존 20장, 위치별 두께 분석은 검사 원본 전체를 사용한다.
-    const inspections = trend.slice(-WINDOW).map(row => ({...row, ...findPolish(row, polish)}));
+    const inspections = trend.slice(-WINDOW);
 
     const recent = alarms.filter(a => ITEMS.includes(a.metric) && (!a.cleared_at || ms(a.cleared_at) >= now - PERIOD));
     return {
       period: "최근 1시간",
-      criteria: currentCriteria(thresholds, now),
+      criteria: criteriaAt(thresholds, now),
       equipment: equipment.map(item => equipmentState(item, latest, now)),
       inspections, trend,
       alarms: recent.map(alarm => {
@@ -200,7 +213,7 @@
       ].map(item => ({...item, stage: STAGES[item.id], status: "running", last_at: iso(last)})),
       inspections: history.slice(-WINDOW), trend,
       alarms: deriveAlarms(history),
-      quality: defectRate(history.slice(-WINDOW))
+      quality: defectRate(trend)
     };
   }
 

@@ -11,12 +11,17 @@
   <link rel="stylesheet" href="ui/oxidation.css">
   <link rel="stylesheet" href="ui/manage.css">
   <link rel="stylesheet" href="ui/flow.css">
+  <link rel="stylesheet" href="ui/process.css">
+  <link rel="stylesheet" href="ui/pattern.css">
+  <script src="ui/process.js" defer></script>
   <script src="ui/trend.js" defer></script>
   <script src="ui/wafer-data.js" defer></script>
   <script src="ui/wafer.js" defer></script>
   <script src="ui/wafer-map.js" defer></script>
   <script src="ui/oxidation.js" defer></script>
   <script src="ui/flow.js" defer></script>
+  <script src="ui/pattern-data.js" defer></script>
+  <script src="ui/pattern.js" defer></script>
   <script src="ui/manage-data.js" defer></script>
   <script src="ui/manage.js" defer></script>
   <script src="script.js" defer></script>
@@ -37,21 +42,27 @@
       </a>
       <nav aria-label="대시보드 메뉴">
         <a href="#overview" aria-current="page"><i data-icon="grid"></i>종합 현황</a>
-        <a href="#wafer"><i data-icon="wafer"></i>웨이퍼 제조</a>
-        <a href="#oxidation"><i data-icon="layers"></i>산화</a>
+        <a id="monitor" href="#wafer"><i data-icon="layers"></i>공정 모니터링</a>
         <a href="#flow"><i data-icon="chip"></i>LOT 추적</a>
         <a href="#alarms"><i data-icon="bell"></i>알람 이력</a>
         <a href="#manage"><i data-icon="settings"></i>설비 관리</a>
       </nav>
       <div class="meta">
         <span class="simulation" role="status"><span class="dot"></span><span id="source">가상 데이터</span></span>
-        <span class="clock"><i data-icon="calendar"></i><time id="today"></time><time id="clock"></time></span>
+        <span class="clock"><i data-icon="calendar"></i><time id="today"></time><time id="clock"></time> KST</span>
       </div>
     </div>
   </header>
   <main class="wrap">
     <div class="headline">
       <div class="title"><h1>반도체 공정 대시보드</h1><span id="current-status"></span></div>
+      <nav class="process-tabs" aria-label="공정 선택" hidden>
+        <a href="#wafer"><b>01</b>웨이퍼 제조</a>
+        <a href="#oxidation"><b>02</b>산화</a>
+        <a href="#photo"><b>03</b>포토</a>
+        <a href="#etch"><b>04</b>식각</a>
+      </nav>
+      <div id="process-controls"></div>
       <div class="actions">
         <label class="switch">
           <input id="auto" type="checkbox" role="switch" checked>
@@ -65,11 +76,9 @@
     </div>
     <p id="recovery" role="status" hidden></p>
     <section id="analysis" aria-label="공정 추이 분석" hidden></section>
-    <div id="process-alert" role="status" hidden></div>
     <section class="summary" aria-label="주요 지표"></section>
-    <div id="process-view" hidden></div>
     <section id="overview-processes" aria-label="공정별 최신 상태" hidden><div></div><div></div><div></div><div></div><div></div><div></div></section>
-    <section class="panel" aria-labelledby="panel-title">
+    <section id="records" class="panel" aria-labelledby="panel-title">
       <div class="panel-head">
         <h2 id="panel-title">라인별 공정 현황</h2>
         <div class="filters" role="group" aria-label="상태 필터"></div>
@@ -83,6 +92,11 @@
         <p id="empty" hidden>해당하는 항목이 없습니다.</p>
       </div>
     </section>
+    <div id="process-alert" role="status" hidden></div>
+    <details id="latest-inspection" hidden>
+      <summary>최신 웨이퍼 검사 요약</summary>
+    </details>
+    <div id="process-view" hidden></div>
     <section id="process-detail" aria-label="공정 상세" hidden></section>
     <footer>
       <span><i data-icon="clock"></i>마지막 갱신 <time id="updated"></time></span>
@@ -90,6 +104,7 @@
     </footer>
     <div role="status" class="sr-only" id="message"></div>
     <div id="custom-view" hidden></div>
+    <div id="pattern-view" hidden></div>
   </main>
   <dialog aria-labelledby="dialog-title">
     <div class="dialog-head">

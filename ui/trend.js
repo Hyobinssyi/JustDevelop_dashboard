@@ -17,12 +17,20 @@ window.FabTrend = (() => {
     stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d="${icons[key]}"/></svg>`;
   const mean = list => list.reduce((sum, value) => sum + value, 0) / list.length;
+  function tickStep(span, levels, digits) {
+    const precision = 10 ** digits;
+    const step = Math.max(1, span * precision / levels);
+    const base = 10 ** Math.floor(Math.log10(step));
+    const factor = [1, 2, 2.5, 5, 10].find(n => n * base >= step) || 10;
+    return Math.ceil(factor * base) / precision;
+  }
   let observer;
   let expanded = false;
   let current;
 
   function dispose() {
     observer?.disconnect();
+    current?.root.classList.remove("trend-large");
     current = null;
     expanded = false;
     document.body.classList.remove("trend-open");
@@ -58,26 +66,39 @@ window.FabTrend = (() => {
 
   function render(root, config) {
     observer?.disconnect();
-    const {scope = "overview", title, values, times, target, options, metric, onMetric, level,
+    const {scope = "overview", title, values, times, target, options, metric, onMetric, level, sampleUnit,
       digits = 1, unit, color = "#b298ff", selected = values.length - 1} = config;
-    if (!preferences.has(scope)) preferences.set(scope, {count: 0, average: true, goal: true});
+    const limits = config.normal;
+    const normal = Array.isArray(limits) && limits.length === 2 && limits.every(finite) && limits[0] < limits[1]
+      ? limits : null;
+    if (!preferences.has(scope)) preferences.set(scope, {count: sampleUnit ? 60 : 0, average: true, goal: true, normal: true});
     const pref = preferences.get(scope);
-    const end = Math.min(selected + 1, values.length);
-    const ranges = (config.ranges || [5,10,20,60]).filter(n => n > 0 && n < values.length);
+    const end = Math.max(0, Math.min(selected + 1, values.length));
+    const ranges = (config.ranges || (sampleUnit ? [10,20,60] : [5,10,20,60])).filter(n => n > 0 && n < values.length);
     const count = ranges.includes(pref.count) ? pref.count : 0;
     const start = count ? Math.max(0, end - count) : 0;
     const points = values.slice(start, end);
     const valid = points.filter(finite);
     const last = points.at(-1);
     const fmt = n => finite(n) ? n.toFixed(digits) : "—";
-    const change = last - points.at(-2);
     const hasChange = finite(last) && finite(points.at(-2));
     const targetSet = finite(target);
-    const stats = valid.length ? [
-      ["최고", Math.max(...valid)], ["최저", Math.min(...valid)],
-      targetSet ? ["목표", target] : ["평균", mean(valid)]
-    ] : [];
-    const windowSize = values.length > 30 ? 10 : 5;
+    const change = hasChange ? Number((last - points.at(-2)).toFixed(digits)) : null;
+    const fmtTime = i => {
+      const at = times[i] == null ? null : new Date(times[i]);
+      if (!at || !finite(+at)) return "—";
+      return sampleUnit ? ProcessUI.clock(at) : time(at);
+    };
+    const stats = [];
+    if (sampleUnit) {
+      if (targetSet) stats.push(["목표", fmt(target)]);
+      if (normal) stats.push(["정상 범위", normal.join(" – ")]);
+      stats.push(["검사 시각", fmtTime(end - 1)]);
+    } else if (valid.length) {
+      stats.push(["최고", fmt(Math.max(...valid))], ["최저", fmt(Math.min(...valid))],
+        targetSet ? ["목표", fmt(target)] : ["평균", fmt(mean(valid))]);
+    }
+    const windowSize = !sampleUnit && values.length > 30 ? 10 : 5;
     const recent = points.map((_, i) => {
       const offset = start + i + 1;
       const slice = values.slice(Math.max(0, offset - windowSize), offset);
@@ -85,9 +106,9 @@ window.FabTrend = (() => {
     });
     const hasAverage = recent.some(finite);
     const choose = options?.length > 1;
-    const fmtTime = i => time(new Date(times[i]));
     const active = root.contains(document.activeElement) ? document.activeElement.dataset.pref : null;
     root.classList.add("trend-panel");
+    root.classList.toggle("trend-process", Boolean(sampleUnit));
     root.style.setProperty("--series", color);
     const tint = config.averageColor || "#67d8eb";
     root.style.setProperty("--average", tint);
@@ -110,7 +131,7 @@ window.FabTrend = (() => {
             svg(change > 0 ? "rise" : "fall", 16) + (change > 0 ? "+" : "") + fmt(change) + (unit === "%" ? "%p" : ""))}
         </span>
         <div class="trend-stats">${stats.map(([label, v]) =>
-          `<div><span>${label}</span><b>${fmt(v)}</b></div>`).join("")}</div>
+          `<div><span>${label}</span><b>${v}</b></div>`).join("")}</div>
       </div>
       <div class="trend-area" data-pref="plot" tabindex="0" role="group" aria-label="${escape(title)} 추이. 좌우 방향키로 측정값 확인">
         <svg aria-hidden="true"></svg>
@@ -121,7 +142,10 @@ window.FabTrend = (() => {
         <span><i></i>${escape(title)}</span>
         ${hasAverage ? `<button data-pref="average" aria-pressed="${pref.average}"><i></i>이동평균 (${windowSize})</button>` : ""}
         ${targetSet ? `<button data-pref="goal" aria-pressed="${pref.goal}"><i></i>목표선</button>` : ""}
-        <span class="trend-time">${icon("clock", 14)} ${end ? fmtTime(end - 1) : "—"} 기준</span>
+        ${normal ? `<button data-pref="normal" aria-pressed="${pref.normal}"><i></i>정상 범위</button>` : ""}
+        <span class="trend-time">${icon("clock", 14)} ${sampleUnit
+          ? `${sampleUnit === "장" ? "웨이퍼" : escape(sampleUnit)}별 ${end === values.length ? "최근" : "선택 기준"} ${points.length}회`
+          : `${end ? fmtTime(end - 1) : "—"} 기준`}</span>
       </div>`;
 
     const get = s => root.querySelector(s);
@@ -141,13 +165,15 @@ window.FabTrend = (() => {
     if (!valid.length) return;
     const area = get(".trend-area");
     const draw = () => plot(area, {points, recent, start, times, pref, color, tint, target, digits, windowSize,
-      fmt, fmtTime, onSelect: config.onSelect, unit});
+      fmt, fmtTime, onSelect: config.onSelect, unit, normal, sampleUnit, isLatest: end === values.length,
+      tagColor: sampleUnit && level === 2 ? "#ff8fa3" : color});
     draw();
     observer = new ResizeObserver(draw);
     observer.observe(area);
   }
 
-  function plot(area, {points, recent, start, times, pref, color, tint, target, digits, windowSize, fmt, fmtTime, onSelect, unit}) {
+  function plot(area, {points, recent, start, times, pref, color, tint, target, digits, windowSize,
+    fmt, fmtTime, onSelect, unit, normal, sampleUnit, isLatest, tagColor}) {
     const w = area.clientWidth, h = area.clientHeight;
     if (w < 120 || h < 70) return;
     const svg = area.querySelector("svg"), tip = area.querySelector(".trend-tip");
@@ -155,35 +181,51 @@ window.FabTrend = (() => {
     const scale = points.filter(finite);
     if (pref.average) scale.push(...recent.filter(finite));
     if (finite(target) && pref.goal) scale.push(target);
+    if (normal && pref.normal) scale.push(...normal);
     const min = Math.min(...scale), max = Math.max(...scale);
     const gap = Math.max((max - min) * .10, 10 ** -digits);
     const upper = max + gap, lower = min - gap;
     const top = 14, bottom = h - 33, left = 9;
-    const tagWidth = Math.max(52, ...scale.map(v => fmt(v).length * 7 + 14));
+    const tagWidth = Math.max(sampleUnit && w > 500 ? 66 : 52, ...scale.map(v => fmt(v).length * 7 + 14));
     const right = w - tagWidth - 4, tx = right - 13, n = points.length - 1;
-    const dates = times.slice(start, start + points.length).map(t => new Date(t).getTime());
+    const dates = times.slice(start, start + points.length).map(t => t == null ? NaN : +new Date(t));
     const elapsed = dates[n] - dates[0];
-    const x = i => elapsed ? left + (tx - left) * (dates[i] - dates[0]) / elapsed : tx;
+    // 웨이퍼·LOT는 검사 순서대로 배치하고, 그 외 추이는 실제 경과 시간을 사용한다.
+    const x = i => !n ? tx : left + (tx - left) * (sampleUnit || !elapsed ? i / n : (dates[i] - dates[0]) / elapsed);
     const y = v => top + (bottom - top) * (upper - v) / (upper - lower);
-    const marker = (px, py) => `<circle cx="${px}" cy="${py}" r="10" fill="${color}" opacity=".18"/>
-      <circle cx="${px}" cy="${py}" r="4.7" fill="${color}" stroke="#f0edff" stroke-width="1.7"/>`;
+    const marker = (px, py, fill) => `<circle cx="${px}" cy="${py}" r="10" fill="${fill}" opacity=".18"/>
+      <circle cx="${px}" cy="${py}" r="4.7" fill="${fill}" stroke="#f0edff" stroke-width="1.7"/>`;
 
-    // 실제 경과 시간에 맞춰 눈금을 그린다. 하루를 넘는 경우 날짜도 표시한다.
     let grid = "";
+    if (normal && pref.normal) {
+      const [low, high] = normal;
+      grid += `<rect class="trend-band" x="${left}" y="${y(high)}" width="${right-left}" height="${y(low)-y(high)}" fill="#45b691" opacity=".09"/>
+        <path d="M${left} ${y(high)}H${right} M${left} ${y(low)}H${right}" stroke="#42c2a432" stroke-dasharray="5 4"/>`;
+    }
     const dateLabel = elapsed > 86400000;
-    const parts = Math.min(n, Math.max(1, Math.floor((tx - left) / (dateLabel ? 105 : 75))));
+    const spacing = sampleUnit ? 114 : dateLabel ? 105 : 75;
+    const parts = Math.min(n, Math.max(1, Math.floor((tx - left) / spacing)));
     for (let k = 0; k <= parts; k++) {
       const fraction = parts ? k / parts : 1;
-      const at = new Date(dates[0] + elapsed * fraction);
-      const text = dateLabel ? date(at).slice(5) + " " + time(at).slice(0, 5)
-        : time(at).slice(0, elapsed > 1800000 ? 5 : 8);
-      const xx = left + (tx - left) * fraction;
+      let text, xx;
+      if (sampleUnit) {
+        const i = Math.round(n * fraction);
+        xx = x(i);
+        const suffix = sampleUnit === "LOT" ? " LOT" : escape(sampleUnit);
+        text = i === n ? (isLatest ? "최근" : "선택") : (n - i) + suffix + " 전";
+      } else {
+        const at = new Date(dates[0] + elapsed * fraction);
+        text = dateLabel ? date(at).slice(5) + " " + time(at).slice(0, 5)
+          : time(at).slice(0, elapsed > 1800000 ? 5 : 8);
+        xx = left + (tx - left) * fraction;
+      }
       grid += `<path d="M${xx} ${top}V${bottom}" stroke="#ffffff0e"/>
         <text x="${xx}" y="${h-10}" text-anchor="${fraction ? "middle" : "start"}">${text}</text>`;
     }
     const last = points[n], ly = finite(last) ? y(last) : -50;
     const levels = Math.min(6, Math.max(2, Math.floor((bottom - top) / 42)));
-    const tick = Math.ceil((upper - lower) / levels * 10 ** digits) / 10 ** digits;
+    const tick = sampleUnit ? tickStep(upper - lower, levels, digits)
+      : Math.ceil((upper - lower) / levels * 10 ** digits) / 10 ** digits;
     // 카운트 차트는 정수 눈금만 표시한다.
     for (let i = 0; i <= levels; i++) {
       const val = (Math.ceil(lower / tick) + i) * tick;
@@ -223,8 +265,8 @@ window.FabTrend = (() => {
       </defs>${grid}
       ${pref.goal && finite(target) ? `<path d="M${left} ${y(target)}H${right}" stroke="#b9b7d4" opacity=".62" stroke-dasharray="7 6"/>` : ""}
       ${series(points, false)}${pref.average ? series(recent, true) : ""}
-      ${finite(last) ? `<path d="M${left} ${ly}H${right}" stroke="${color}" stroke-dasharray="3 5" opacity=".56"/>
-        ${marker(tx, ly)}<rect x="${right}" y="${ly-11}" width="${tagWidth}" height="22" rx="5" fill="${color}"/>
+      ${finite(last) ? `<path d="M${left} ${ly}H${right}" stroke="${tagColor}" stroke-dasharray="3 5" opacity=".56"/>
+        ${marker(tx, ly, tagColor)}<rect x="${right}" y="${ly-11}" width="${tagWidth}" height="22" rx="5" fill="${tagColor}"/>
         <text x="${right + tagWidth/2}" y="${ly+4}" text-anchor="middle" class="trend-tag">${fmt(last)}</text>` : ""}
       <g class="trend-cursor"></g>`;
     const hair = svg.lastElementChild;
@@ -233,8 +275,11 @@ window.FabTrend = (() => {
       index = Math.max(0, Math.min(i, n));
       const px = x(index), value = points[index], avg = recent[index];
       hair.innerHTML = `<path d="M${px} ${top}V${bottom}" stroke="#e1dcff" stroke-dasharray="3 4" opacity=".73"/>
-        ${finite(value) ? marker(px, y(value)) : ""}`;
-      tip.innerHTML = `${date(new Date(dates[index])).slice(5)} · ${fmtTime(start + index)}
+        ${finite(value) ? marker(px, y(value), index === n ? tagColor : color) : ""}`;
+      const at = new Date(dates[index]);
+      const stamp = !finite(+at) ? "—" : sampleUnit ? ProcessUI.stamp(at) + " KST"
+        : `${date(at).slice(5)} · ${fmtTime(start + index)}`;
+      tip.innerHTML = `${stamp}
         <b>${fmt(value)} ${escape(unit)}</b>${pref.average && finite(avg) ? `MA ${windowSize}　${fmt(avg)}` : ""}`;
       tip.hidden = false;
       tip.style.left = Math.max(0, Math.min(w - tip.offsetWidth, px < w / 2 ? px + 15 : px - tip.offsetWidth - 15)) + "px";
