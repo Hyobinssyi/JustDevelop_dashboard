@@ -35,7 +35,7 @@ main.monitoring .headline .title { position: absolute; width: 1px; height: 1px; 
 .process-select select:disabled { cursor: default; }
 .process-select option { background: var(--panel); color: var(--ink); }
 #pattern-view, main.monitoring #analysis { margin-top: 17px; }
-main[data-view=wafer] #analysis .analysis-grid, #pattern-view .analysis-grid, .process-stats {
+main.monitoring #analysis .analysis-grid, #pattern-view .analysis-grid, .process-stats {
   display: grid; grid-template-columns: var(--process-grid); gap: 18px;
 }
 .process-steps {
@@ -67,11 +67,11 @@ main[data-view=wafer] #analysis .analysis-grid, #pattern-view .analysis-grid, .p
 .process-verdict > div { justify-content: space-between; gap: 6px; }
 .process-verdict button { color: var(--status); font-size: 13px; font-weight: 580; white-space: nowrap; gap: 5px; }
 .process-verdict button:hover { text-decoration: underline; }
-main[data-view=wafer] #records { margin-bottom: 16px; }
-main[data-view=wafer] #records .panel-head { padding-block: 12px; }
-main[data-view=wafer] #records .table-scroll { max-height: 300px; }
-main[data-view=wafer] #records th { position: sticky; top: 0; z-index: 1; height: 39px; background: #141420; font-size: 13px; }
-main[data-view=wafer] #records td { height: 47px; font-size: 14px; }
+main.monitoring #records { margin-bottom: 16px; }
+main.monitoring #records .panel-head { padding-block: 12px; }
+main.monitoring #records .table-scroll { max-height: 300px; }
+main.monitoring #records th { position: sticky; top: 0; z-index: 1; height: 39px; background: #141420; font-size: 13px; }
+main.monitoring #records td { height: 47px; font-size: 14px; }
 #records tr[data-id] { cursor: pointer; }
 #records tr[aria-current] { background: #b69aff10; }
 #records tr[aria-current] td:first-child { box-shadow: inset 3px 0 var(--process); color: var(--process); }
@@ -98,7 +98,7 @@ main[data-view=wafer] #records td { height: 47px; font-size: 14px; }
   .process-select span { max-width: 125px; }
   .process-stat strong { font-size: 23px; }
   .process-stat strong small { font-size: 13px; }
-  main[data-view=wafer] #analysis .analysis-grid, #pattern-view .analysis-grid, .process-stats { gap: 13px; }
+  main.monitoring #analysis .analysis-grid, #pattern-view .analysis-grid, .process-stats { gap: 13px; }
 }
 @media (max-width: 1050px) {
   .process-stats { grid-template-columns: minmax(0,1fr); }
@@ -110,7 +110,7 @@ main[data-view=wafer] #records td { height: 47px; font-size: 14px; }
   .process-select span { max-width: 180px; }
 }
 @media (max-width: 900px) {
-  main[data-view=wafer] #analysis .analysis-grid, #pattern-view .analysis-grid { grid-template-columns: minmax(0,1fr); }
+  main.monitoring #analysis .analysis-grid, #pattern-view .analysis-grid { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 720px) {
   main.monitoring .headline { align-items: center; flex-direction: row; }
@@ -142,7 +142,7 @@ main[data-view=wafer] #records td { height: 47px; font-size: 14px; }
   .process-steps { gap: 1px; font-size: 12px; }
   .process-verdict p { font-size: 13px; }
   .process-verdict small { font-size: 12px; }
-  main[data-view=wafer] #records td { height: 44px; font-size: 12px; }
+  main.monitoring #records td { height: 44px; font-size: 12px; }
 }
 @media (max-width: 365px) {
   .process-tabs a { padding-inline: 2px; }

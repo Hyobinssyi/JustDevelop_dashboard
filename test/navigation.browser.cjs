@@ -46,7 +46,8 @@ test("오프라인 공정 이동, 자동 갱신과 일시 정지, 필터 및 모
   assert.equal(await p.locator("tbody .warning, tbody .normal").count(), 0);
   for (const hash of ["overview", "wafer", "oxidation", "alarms"]) {
     await navigate(p, hash);
-    if (["wafer", "oxidation"].includes(hash)) assert.equal(await p.locator(".card .chart svg").count(), 3);
+    if (hash === "wafer") assert.equal(await p.locator(".card .chart svg").count(), 3);
+    if (hash === "oxidation") assert.equal(await p.locator(".ox-stats .process-stat svg.process-spark").count(), 3);
     for (const width of [320, 390, 768, 1366]) {
       await p.setViewportSize({width, height:800});
       assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth), hash + " " + width);

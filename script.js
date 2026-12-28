@@ -95,26 +95,7 @@ function processRows() {
 }
 
 function refreshExample() {
-  const {columns, examples} = page;
-  // 시연값을 직접 만드는 공정은 오래된 순서의 행 전체를 돌려준다.
-  if (page.sample) {
-    exampleHistory.set(page, {rows: page.sample()});
-    return;
-  }
-  const state = exampleHistory.get(page) || {rows:[], cursor:0};
-  const now = Date.now();
-  // 다른 메뉴에 머문 동안 지나간 시점은 표시할 구간만 채운다.
-  const elapsed = state.rows.length ? now - state.rows.at(-1).at : interval * examples.length;
-  const count = Math.min(examples.length, Math.max(1, Math.floor(elapsed / interval)));
-  for (let i = count - 1; i >= 0; i--) {
-    const values = examples[state.cursor];
-    const row = {at:new Date(now - i * interval), level:values.at(-1)};
-    columns.forEach(({key}, index) => { row[key] = values[index]; });
-    state.rows.push(row);
-    if (state.rows.length > examples.length) state.rows.shift();
-    state.cursor = (state.cursor + 1) % examples.length;
-  }
-  exampleHistory.set(page, state);
+  exampleHistory.set(page, {rows: page.sample()});
 }
 
 const hosted = ["http:", "https:"].includes(location.protocol);
@@ -144,9 +125,8 @@ function renderFeedback() {
   const missingOverview = !page && !samples.length;
   $("#analysis").hidden = historyView || empty || (!page && hosted && missingOverview);
   for (const selector of [".summary", "main > .panel", "footer"]) $(selector).hidden = empty || missingOverview;
-  // sample이 있는 공정은 표 위의 #process-view, 그 밖의 공정은 표 아래의 #process-detail에 그린다.
-  $("#process-detail").hidden = !live() || Boolean(page.sample);
-  for (const selector of ["#process-alert", "#process-view"]) $(selector).hidden = empty || !page?.sample;
+  $("#process-detail").hidden = !live() || page !== oxidationPage;
+  for (const selector of ["#process-alert", "#process-view"]) $(selector).hidden = empty || page !== waferPage;
 }
 
 function applyOverview(data) {
@@ -201,7 +181,7 @@ function renderDashboard() {
     $("#message").textContent = "";
     return;
   }
-  if (live() || page?.sample) page.render($(page.sample ? "#process-view" : "#process-detail"));
+  if (page) page.render($(page === waferPage ? "#process-view" : "#process-detail"));
   if (live() && !page.rows.length) {
     FabTrend.dispose();
     $("#analysis").replaceChildren();
@@ -413,8 +393,8 @@ function renderSummary() {
   $("#latest-inspection").hidden = page !== waferPage;
   const rows = page ? latestReadings() : samples;
   const columns = page ? page.columns : overviewColumns;
-  $(".summary").hidden = historyView;
-  $(".summary").innerHTML = columns.map((column, i) => metricCard(column, rows, i)).join("");
+  $(".summary").hidden = historyView || page === oxidationPage;
+  $(".summary").innerHTML = $(".summary").hidden ? "" : columns.map((column, i) => metricCard(column, rows, i)).join("");
   $("#current-status").innerHTML = page ? badge(rows.at(-1).level) : "";
   $("#updated").textContent = time(rows.at(-1).at);
 }
@@ -453,12 +433,13 @@ function eventRow(e) {
 }
 
 function processRow(row) {
-  const cells = page.columns.map(({key, digits = 1}) =>
-    `<td><span class="${levelClass(row.levels?.[key])}">${decimal(row[key], digits)}</span></td>`);
+  const cells = page.columns.map(({key, digits = 1, label, unit}) =>
+    `<td data-field="${label} (${unit})"><span class="${levelClass(row.levels?.[key])}">${decimal(row[key], digits)}</span></td>`);
   const {item} = page;
   const id = item && String(row[item.key]).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const button = item ? `<td><button class="item" aria-haspopup="dialog" aria-label="${id} 상세 보기"><span class="full">${id}</span><span class="short">${item.short(row)}</span></button></td>` : "";
-  return `<tr${item ? ` data-id="${id}"` : ""}><td>${time(row.at)}</td>${button}${cells.join("")}<td>${badge(row.level)}</td></tr>`;
+  const waiting = row.complete === false && row.level !== 3 ? '<small class="ox-wait">측정 대기</small>' : "";
+  return `<tr${item ? ` data-id="${id}"` : ""}><td title="${ProcessUI.stamp(row.at)}">${time(row.at)}</td>${button}${cells.join("")}<td>${badge(row.level)}${waiting}</td></tr>`;
 }
 
 function processHeaders() {
@@ -468,7 +449,7 @@ function processHeaders() {
   return [["측정 시각", item ? 15 : 21, "at"], ...(item ? [[item.label, 17]] : []), ...columns, ["상태", item ? 17 : 16]];
 }
 
-function highlightWafer(id, reveal) {
+function highlightReading(id, reveal) {
   for (const row of document.querySelectorAll("#records tbody [data-id]")) {
     if (row.dataset.id !== id) continue;
     row.setAttribute("aria-current", "true");
@@ -485,7 +466,7 @@ function highlightWafer(id, reveal) {
 function rowsFor(index) {
   if (historyView) return events.filter(e => !index || (index === 1 ? !e.end : e.end));
   const source = page ? processRows().slice().reverse() : lines;
-  const rows = source.filter(line => !index || line.level === index - 1);
+  const rows = source.filter(line => !index || line.level === index - 1 || (index === 4 && line.complete === false));
   return sortKey ? rows.sort((a, b) => {
     if (a[sortKey] == null || b[sortKey] == null) return Number(a[sortKey] == null) - Number(b[sortKey] == null);
     return order * (a[sortKey] - b[sortKey]);
@@ -512,7 +493,11 @@ function renderTable() {
   const rows = rowsFor(filter);
   const previous = $("#records tr[aria-current]")?.dataset.id;
   $("tbody").innerHTML = rows.map(page ? processRow : historyView ? eventRow : lineRow).join("");
-  if (page === waferPage) highlightWafer(waferAnalysis.selectedId, previous !== waferAnalysis.selectedId);
+  if (page) {
+    const id = page === waferPage ? waferAnalysis.selectedId : oxidationAnalysis.selectedId;
+    highlightReading(id, previous !== id);
+  }
+  $("#download").disabled = page === oxidationPage && !rows.length;
   $("#empty").hidden = rows.length > 0;
   if (activeFilter) $(`[data-filter="${activeFilter}"]`)?.focus({preventScroll:true});
   if (activeSort) $(`[data-sort="${activeSort}"]`)?.focus({preventScroll:true});
@@ -594,7 +579,8 @@ $("tbody").onclick = e => {
   if (page) {
     const found = processRows().find(item => item[page.item.key] === row.dataset.id);
     if (!found) return;
-    if (page === waferPage) waferAnalysis.select(row.dataset.id);
+    const analysis = page === waferPage ? waferAnalysis : oxidationAnalysis;
+    analysis.select(row.dataset.id);
     if (e.target.closest("button")) showDetail(row.dataset.id, page.detail(found));
     return;
   }
@@ -611,6 +597,13 @@ $(".filters").onclick = e => {
   const button = e.target.closest("button");
   if (!button) return;
   filter = Number(button.dataset.filter);
+  if (page === oxidationPage && filter) {
+    const shown = rowsFor(filter);
+    if (shown.length && !shown.some(row => row.batchId === oxidationAnalysis.selectedId)) {
+      oxidationAnalysis.select(shown[0].batchId);
+      return;
+    }
+  }
   renderTable();
 };
 $("thead").onclick = e => {
@@ -624,6 +617,7 @@ $("thead").onclick = e => {
 
 $("#download").onclick = () => {
   const rows = rowsFor(filter);
+  if (page === oxidationPage) return oxidationPage.download(rows);
   let data;
   if (page) {
     data = [processHeaders().map(h => h[0]), ...rows.map(row =>
