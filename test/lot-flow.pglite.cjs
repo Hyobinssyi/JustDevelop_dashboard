@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {readFileSync} = require("node:fs");
 const {PGlite} = require("@electric-sql/pglite");
-const {parseQuery, readProcessData} = require("../lib/process-data");
+const {parseQuery, readOverview, readProcessData} = require("../lib/process-data");
 const migration = name => readFileSync(`supabase/migrations/${name}.sql`, "utf8");
 const ORDER = ["wafer", "oxidation", "photo", "etch", "deposition", "cmp"];
 const START = Date.UTC(2026, 5, 1);
@@ -115,6 +115,22 @@ test("정상 LOT은 같은 ID로 여섯 공정을 통과하고 불량 LOT은 지
   await db.exec("SET ROLE bandoche_app");
   const alarms = await read({view: "alarms", process: "photo"});
   assert.ok(alarms.some(alarm => alarm.cleared_at && alarm.level === "danger"));
+  const [overview] = await readOverview(db, at(1440));
+  assert.equal(overview.from_at.toISOString(), at(0));
+  assert.equal(overview.as_of.toISOString(), at(1440));
+  const expected = [...lots.values()].flat()
+    .filter(row => row.status === "passed" || row.status === "stopped");
+  const keyed = new Map(expected.map(row => [`${row.lot_id}:${row.process}`, row]));
+  assert.equal(overview.lots.length, keyed.size);
+  for (const row of overview.lots) {
+    const detail = keyed.get(`${row.lot_id}:${row.process}`);
+    assert.equal(row.status, detail.status);
+    assert.deepEqual(row.inspection, detail.inspection);
+    assert.ok(Date.parse(row.decided_at) > START && Date.parse(row.decided_at) <= Date.parse(at(1440)));
+  }
+  const [early] = await readOverview(db, at(20));
+  assert.deepEqual(early.lots, []);
+  assert.ok(overview.alarms.some(alarm => alarm.level === "danger" && alarm.cleared_at));
   const history = await read({view: "history", process: "photo", limit: "500"});
   assert.ok(history.some(row => row.exposure_mj_cm2 > 33) && history.some(row => row.cd_nm > 80));
   await assert.rejects(tick("lot_flow", 1441), {code: "42501"});

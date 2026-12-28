@@ -39,12 +39,27 @@ document.querySelectorAll("[data-icon]").forEach(el => {
 
 const names = ["정상", "주의", "위험", "판정 대기"];
 const styles = ["normal", "warning", "danger", "unknown"];
-const processes = [["포토", "Photo"], ["식각", "Etch"], ["증착", "Deposition"], ["연마", "CMP"]];
+const processes = [
+  {key:"photo", name:"포토", english:"Photo", inspection:"선폭"},
+  {key:"etch", name:"식각", english:"Etch", inspection:"식각 깊이"},
+  {key:"deposition", name:"증착", english:"Deposition", inspection:"막 두께"},
+  {key:"cmp", name:"CMP", english:"CMP", inspection:"남은 막 두께"}
+];
+const processNames = {wafer:"웨이퍼 제조", oxidation:"산화",
+  ...Object.fromEntries(processes.map(({key, name}) => [key, name]))};
+const alarmNames = {
+  thickness_um:"기판 두께", ttv_um:"두께 편차", furnace_temp_c:"확산로 온도",
+  oxide_thickness_nm:"산화막 두께", nonuniformity_pct:"비균일도",
+  cd_nm:"선폭", etch_depth_nm:"식각 깊이", film_thickness_nm:"막 두께",
+  remaining_thickness_nm:"남은 막 두께"
+};
+const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
+const assessmentLevels = new Map([["normal", 0], ["warning", 1], ["danger", 2]]);
+const hour = 3600000;
 const interval = 30000;
-const samples = [];
-const events = [];
-const active = new Map();
-const round = n => Math.round(n * 10) / 10;
+let samples = [];
+let events = [];
+let lines = [];
 const pad = n => String(n).padStart(2, "0");
 const date = d => ProcessUI.stamp(d).slice(0, 10);
 const time = ProcessUI.clock;
@@ -52,13 +67,9 @@ const latest = () => samples.at(-1);
 const lineName = id => `LINE ${pad(id)}`;
 const badge = level => `<span class="badge ${styles[level]}"><b class="dot"></b>${names[level]}</span>`;
 const levelClass = level => level ? `highlight ${styles[level]}` : "";
-const metrics = [
-  { key: "yield", label: "수율", unit: "%", status: v => v < 95 ? 2 : v < 97 ? 1 : 0 },
-  { key: "temperature", label: "장비 온도", unit: "°C", status: v => v >= 80 ? 2 : v >= 75 ? 1 : 0 }
-];
 const overviewColumns = [
-  {key:"yield", label:"평균 수율", unit:"%", changeUnit:"%p", icon:"trend"},
-  {key:"temperature", label:"평균 온도", unit:"°C", icon:"temp"},
+  {key:"passRate", label:"LOT 통과율", unit:"%", changeUnit:"%p", icon:"trend"},
+  {key:"decided", label:"판정 완료 LOT", unit:"건", digits:0, icon:"chip"},
   {key:"alarms", label:"활성 알람", unit:"건", digits:0, icon:"ring", bars:true}
 ];
 const pages = new Map([["#wafer", waferPage], ["#oxidation", oxidationPage]]);
@@ -106,77 +117,12 @@ function refreshExample() {
   exampleHistory.set(page, state);
 }
 
-// 한 라인에서 두 지표가 동시에 기준을 벗어나면 알람은 두 건으로 집계한다.
-function record(readings, at) {
-  const totals = {yield: 0, temperature: 0, counts: [0, 0, 0]};
-  const lines = readings.map(([y, t], index) => {
-    const line = {id: index + 1, yield: y, temperature: t, level: 0, alarms: 0, levels: {}};
-    for (const {key, status, label, unit} of metrics) {
-      totals[key] += line[key];
-      const level = status(line[key]);
-      line.levels[key] = level;
-      line.level = Math.max(line.level, level);
-      if (level) {
-        totals.counts[level]++;
-        line.alarms++;
-      }
-      const eventKey = `${index}-${key}`;
-      const previous = active.get(eventKey);
-      if ((previous?.level ?? 0) === level) continue;
-      if (previous) {
-        previous.end = at;
-        active.delete(eventKey);
-      }
-      if (level) {
-        const event = {id: line.id, at, label, level, value: line[key].toFixed(1) + unit};
-        active.set(eventKey, event);
-        events.unshift(event);
-      }
-    }
-    return line;
-  });
-  for (const {key} of metrics) totals[key] = round(totals[key] / lines.length);
-  totals.alarms = totals.counts[1] + totals.counts[2];
-  samples.push({lines, at, ...totals});
-  if (samples.length > 20) samples.shift();
-  // 활성 알람은 유지하고 종료된 이력만 오래된 순서로 제한한다.
-  while (events.length > 200) events.splice(events.findLastIndex(e => e.end), 1);
-}
-
-// 최초 표시용 30초 간격의 가상 측정값. 각 행은 라인 1~4의 수율과 온도이다.
-const start = Date.now();
-const seed = [
-  [98.1,69,96.1,76,94.1,81,97.3,65], [98.6,70,96.6,77,94.5,83,97.7,66],
-  [98.5,69.8,97.2,77,94.9,84,98.1,67], [98.2,70,96.3,76,94.6,83,98.2,66],
-  [98.9,69,97.1,74,95.4,82,98.0,65], [99.1,68,97.3,72,95.9,79,98.3,64],
-  [99.2,67.5,96.8,73,95.8,80,98.1,64], [98.8,70,96.1,76,95.3,83,98.1,66],
-  [98.1,72,95.7,77,94.8,85,97.9,67], [98.4,71,96.4,76,95.3,82,97.6,65],
-  [98.7,70,97.2,74,95.5,83,98.2,66], [99.1,70,97.6,74,96.3,82,98.4,66],
-  [99.2,69,97.3,73,96.1,80,98.5,65], [98.9,69,96.5,73,95.7,79,98.2,66],
-  [98.6,69,96.4,74,95.2,81,98.1,64], [98.8,70,96.6,75,95.6,81,98.3,65],
-  [99.1,71,97.1,77,96.1,84,98.4,67], [98.9,70,96.8,76,95.8,83,98.2,66],
-  [98.8,69,96.3,73,95.6,83,98.5,66], [99.2,68.4,96.8,72.2,95.7,83.6,98.7,65.4]
-];
-seed.forEach((row, i) => record(processes.map((_, j) => row.slice(j * 2, j * 2 + 2)),
-  new Date(start - (seed.length - i - 1) * interval)));
-
-function simulate() {
-  const base = seed.at(-1);
-  const readings = latest().lines.map((line, i) => {
-    const vary = (v, target, range) => round(v + (target - v) * .3 + (Math.random() * 2 - 1) * range);
-    return [Math.min(100, vary(line.yield, base[i * 2], .65)),
-      vary(line.temperature, base[i * 2 + 1], 2.2)];
-  });
-  record(readings, new Date());
-}
-
 const hosted = ["http:", "https:"].includes(location.protocol);
-let serverData = false;
 let requesting = false;
 
 let connection = hosted
   ? {state:"pending", label:"연결 중", message:"공정 데이터를 불러오는 중입니다."}
-  : {state:"local", label:"로컬 가상 데이터"};
+  : {state:"local", label:"로컬 시연", message:"LOT 집계와 알람 이력은 배포된 주소에서 확인할 수 있습니다."};
 let lastRequest = 0;
 
 function renderFeedback() {
@@ -194,58 +140,63 @@ function renderFeedback() {
   $("#refresh").disabled = busy;
   $("#refresh").setAttribute("aria-busy", String(busy));
   $("#refresh span").textContent = busy ? "갱신 중" : "새로고침";
-  $("#recovery").hidden = Boolean(page) || !$("#recovery").textContent;
   const empty = live() && !page.rows.length;
-  $("#analysis").hidden = historyView || empty || (!page && state === "pending");
-  for (const selector of [".summary", "main > .panel", "footer"]) $(selector).hidden = empty || (!page && state === "pending");
+  const missingOverview = !page && !samples.length;
+  $("#analysis").hidden = historyView || empty || (!page && hosted && missingOverview);
+  for (const selector of [".summary", "main > .panel", "footer"]) $(selector).hidden = empty || missingOverview;
   // sample이 있는 공정은 표 위의 #process-view, 그 밖의 공정은 표 아래의 #process-detail에 그린다.
   $("#process-detail").hidden = !live() || Boolean(page.sample);
   for (const selector of ["#process-alert", "#process-view"]) $(selector).hidden = empty || !page?.sample;
 }
 
-// 시간과 측정값을 모두 확인한 후에만 화면의 데이터를 교체한다.
-function applyReadings(data) {
-  if (data?.source !== "supabase" || !Array.isArray(data.samples) || !data.samples.length) {
-    throw new Error("No readings");
+function applyOverview(data) {
+  const snapshot = data?.items?.[0];
+  const from = Date.parse(snapshot?.from_at);
+  const until = Date.parse(snapshot?.as_of);
+  if (data?.source !== "supabase" || data.view !== "overview" || until - from !== 24 * hour ||
+      !Array.isArray(snapshot?.lots) || !Array.isArray(snapshot.alarms)) {
+    throw new Error("Invalid overview");
   }
-  const unique = new Map();
-  for (const {at, readings} of data.samples) {
-    const timestamp = Date.parse(at);
-    if (typeof at !== "string" || !Number.isFinite(timestamp) ||
-        !Array.isArray(readings) || readings.length !== processes.length ||
-        !readings.every(pair => Array.isArray(pair) && pair.length === 2 &&
-          pair.every(Number.isFinite) && pair[0] >= 0 && pair[0] <= 100 && Math.abs(pair[1]) <= 10000)) {
-      throw new Error("Invalid readings");
-    }
-    unique.set(timestamp, readings);
-  }
-  const windowRows = [...unique].sort(([a], [b]) => a - b);
-  // 시간 또는 값이 맞지 않으면 다른 DB의 이력이 섞이지 않게 처음부터 다시 계산한다.
-  const lastTime = latest().at.getTime();
-  const continuous = serverData && unique.has(lastTime) && samples.every(({at, lines}) => {
-    const row = unique.get(at.getTime());
-    return !row || lines.every((line, i) => line.yield === row[i][0] && line.temperature === row[i][1]);
+
+  const lots = snapshot.lots.map(lot => ({...lot, at:Date.parse(lot.decided_at)}));
+  const alarmEvents = snapshot.alarms.map(alarm => ({
+    process: alarm.process, equipment: alarm.equipment_id,
+    at: new Date(alarm.opened_at), end: alarm.cleared_at ? new Date(alarm.cleared_at) : null,
+    label: alarmNames[alarm.metric] || alarm.metric,
+    level: assessmentLevels.get(alarm.level) ?? 3,
+    value: Number.isFinite(alarm.value) ? `${alarm.value.toFixed(1)} ${alarm.unit ?? ""}`.trim() : "—"
+  }));
+
+  const totalsAt = at => {
+    const decided = lots.filter(lot => lot.at <= at);
+    const passed = decided.filter(lot => lot.status === "passed").length;
+    const active = alarmEvents.filter(alarm => alarm.at <= at && (!alarm.end || at < alarm.end));
+    const counts = [0, 0, 0, 0];
+    for (const alarm of active) counts[alarm.level]++;
+    return {at:new Date(at), decided:decided.length,
+      passRate:decided.length ? passed / decided.length * 100 : null, alarms:active.length, counts};
+  };
+
+  lines = processes.map((process, index) => {
+    const decided = lots.filter(lot => lot.process === process.key).sort((a, b) => b.at - a.at);
+    const inspected = decided.find(lot => lot.inspection);
+    const inspection = inspected?.inspection;
+    const passed = decided.filter(lot => lot.status === "passed").length;
+    return {
+      id:index + 1, process, passed, decided:decided.length, inspection, lot:inspected?.lot_id,
+      passRate:decided.length ? passed / decided.length * 100 : null,
+      level:assessmentLevels.get(inspection?.level) ?? 3,
+      alarms:alarmEvents.filter(alarm => alarm.process === process.key && (!alarm.end || alarm.end > until)).length
+    };
   });
-  if (!continuous) {
-    samples.length = 0;
-    events.length = 0;
-    active.clear();
-  }
-  for (const [timestamp, readings] of windowRows) {
-    if (!continuous || timestamp > lastTime) record(readings, new Date(timestamp));
-  }
-  const restored = data.samples.filter(sample => sample.recovered === true);
-  const notice = $("#recovery");
-  // 화면별 표시 여부는 renderFeedback에서 결정한다.
-  notice.textContent = restored.length
-    ? `복구됨 · ${restored.length}건 · ${restored.map(sample => time(new Date(sample.at))).join(", ")}`
-    : "";
-  serverData = true;
+  samples = Array.from({length:24}, (_, index) => totalsAt(from + (index + 1) * hour));
+  events = alarmEvents;
 }
 
 function renderDashboard() {
   renderFeedback();
-  if (!page && connection.state === "pending") {
+  if (!page && !samples.length) {
+    if (!hosted && !historyView) showLatestMap($("#analysis"));
     $("#current-status").textContent = "";
     $("#message").textContent = "";
     return;
@@ -271,7 +222,7 @@ function renderDashboard() {
 // 라인 통계와 검사기의 5점 측정은 서로 다른 단위와 갱신 주기를 갖는다.
 // 맵을 따로 로드해 검사기 응답이 느리거나 비어 있어도 라인 차트를 사용할 수 있다.
 let mapRequest;
-let overviewMetric = "yield";
+let overviewMetric = "passRate";
 async function showLatestMap(container) {
   const message = text => {
     container.innerHTML = `<div class="analysis-side map-message"><a href="#wafer">${text} ${icon("next")}</a></div>`;
@@ -352,29 +303,27 @@ async function refresh() {
     return;
   }
   if (requesting) return;
-  if (!hosted) {
-    simulate();
-  } else {
+  if (hosted) {
     requesting = true;
     renderFeedback();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
     let unconfigured = false;
     try {
-      const response = await fetch("/api/readings", {cache:"no-store", signal:controller.signal});
+      const response = await fetch("/api/processes?view=overview", {cache:"no-store", signal:controller.signal});
       const data = await response.json();
       if (!response.ok) {
         unconfigured = response.status === 503 && data?.error === "not_configured";
-        throw new Error("Readings unavailable");
+        throw new Error("Overview unavailable");
       }
-      applyReadings(data);
-      connection = {state:"online", label:"Supabase · 가상 데이터"};
+      applyOverview(data);
+      connection = {state:"online", label:"Supabase · LOT 시뮬레이션",
+        message: latest().decided ? "" : "최근 24시간 동안 판정이 완료된 LOT가 없습니다."};
     } catch {
-      if (!serverData && lastRequest) simulate();
       const reason = unconfigured ? "DB가 설정되지 않았습니다." : "서버 데이터를 가져오지 못했습니다.";
       connection = {
-        state:"offline", label:serverData ? "이전 측정값" : "로컬 가상 데이터",
-        message: reason + (serverData ? " 마지막으로 받은 값을 표시합니다." : " 로컬 가상값을 표시합니다.")
+        state:"offline", label:samples.length ? "이전 측정값" : "연결 실패",
+        message: reason + (samples.length ? " 마지막으로 받은 값을 표시합니다." : "")
       };
     } finally {
       clearTimeout(timeout);
@@ -436,7 +385,7 @@ function metricCard(column, rows, index) {
   const values = rows.map(row => row[key]);
   const current = rows.at(-1);
   const alarms = key === "alarms";
-  const detail = alarms ? `
+  const detail = key === "passRate" ? `최근 24시간 · 판정 완료 LOT ${current.decided}건` : alarms ? `
     <span class="danger"><b class="dot"></b>위험 <strong id="danger-count">${current.counts[2]}</strong></span>
     <span class="warning"><b class="dot"></b>주의 <strong id="warning-count">${current.counts[1]}</strong></span>` :
     comparison(column, values);
@@ -464,6 +413,7 @@ function renderSummary() {
   $("#latest-inspection").hidden = page !== waferPage;
   const rows = page ? latestReadings() : samples;
   const columns = page ? page.columns : overviewColumns;
+  $(".summary").hidden = historyView;
   $(".summary").innerHTML = columns.map((column, i) => metricCard(column, rows, i)).join("");
   $("#current-status").innerHTML = page ? badge(rows.at(-1).level) : "";
   $("#updated").textContent = time(rows.at(-1).at);
@@ -473,27 +423,33 @@ let historyView = false;
 let filter = 0;
 let sortKey = "";
 let order = 1;
-const lineHeaders = [["생산 라인", 19, "id"], ["공정", 17], ["수율", 21, "yield"], ["장비 온도", 16, "temperature"], ["알람", 12, "alarms"], ["상태", 11], ["", 4]];
-const eventHeaders = [["발생 시각", 24], ["생산 라인", 16], ["항목", 15], ["발생 값", 13], ["등급", 13], ["종료 시각", 19]];
+const lineHeaders = [["생산 라인", 15, "id"], ["공정", 12], ["LOT 통과율 (24시간)", 23, "passRate"], ["최근 대표 검사값", 28], ["알람", 10, "alarms"], ["상태", 12]];
+const eventHeaders = [["발생 시각", 19], ["공정 · 설비", 23], ["항목", 17], ["측정값", 12], ["등급", 12], ["종료 시각", 17]];
 const eventTime = d => `${date(d).slice(5)} ${time(d)}`;
 
+function formatInspection(line) {
+  const i = line.inspection;
+  return i ? `${decimal(i.value, 1)} ${escapeHTML(i.unit)}` : "판정 대기";
+}
+
 function lineRow(line) {
-  const {id, levels, level, alarms} = line;
-  const [kr, en] = processes[id - 1];
+  const {id, process, level, alarms, inspection, passRate, passed, decided} = line;
+  const measurement = inspection
+    ? `<span class="process">${escapeHTML(line.lot)} · ${eventTime(new Date(inspection.measured_at))}</span>` : "";
   return `<tr class="line-row" data-id="${id}">
-    <td><button class="line-id" data-process="${kr}" aria-label="${lineName(id)} ${kr} 상세 보기" aria-haspopup="dialog"><i>${icon("chip", 22)}</i>${lineName(id)}</button></td>
-    <td>${kr}<span class="process">${en}</span></td>
-    <td><span class="inline reading ${levelClass(levels.yield)}">${line.yield.toFixed(1)}%<span class="progress"><b style="width:${line.yield}%"></b></span></span></td>
-    <td><span class="inline reading ${levelClass(levels.temperature)}"><i>${icon("temp")}</i>${line.temperature.toFixed(1)}°C</span></td>
-    <td><span class="inline alarm-total ${levelClass(level)}"><i>${icon("bell")}</i>${alarms}건</span></td>
+    <td><button class="line-id" data-process="${process.name}" aria-label="${lineName(id)} ${process.name} 상세 보기" aria-haspopup="dialog"><i>${icon("chip", 22)}</i>${lineName(id)}</button></td>
+    <td>${process.name}<span class="process">${process.english}</span></td>
+    <td>${decided ? `<span class="inline reading">${decimal(passRate, 1)}%<span class="progress"><b style="width:${passRate}%"></b></span></span><span class="process">${passed}/${decided} LOT</span>` : "판정 대기"}</td>
+    <td><span class="inline reading ${levelClass(level)}">${process.inspection} · ${formatInspection(line)}</span>${measurement}</td>
+    <td><span class="inline alarm-total"><i>${icon("bell")}</i>${alarms}건</span></td>
     <td>${badge(level)}</td>
-    <td class="arrow"><i>${icon("next")}</i></td>
   </tr>`;
 }
 
 function eventRow(e) {
-  return `<tr><td>${eventTime(e.at)}</td><td>${lineName(e.id)}</td><td>${e.label}<span class="event-value">${e.value}</span></td>
-    <td>${e.value}</td><td>${badge(e.level)}</td><td>${e.end ? eventTime(e.end) : "진행 중"}</td></tr>`;
+  return `<tr><td>${eventTime(e.at)}</td><td>${escapeHTML(processNames[e.process])}<span class="process">${escapeHTML(e.equipment)}</span></td>
+    <td>${escapeHTML(e.label)}</td><td>${escapeHTML(e.value)}</td><td>${badge(e.level)}</td>
+    <td>${e.end ? eventTime(e.end) : "진행 중"}</td></tr>`;
 }
 
 function processRow(row) {
@@ -528,9 +484,12 @@ function highlightWafer(id, reveal) {
 
 function rowsFor(index) {
   if (historyView) return events.filter(e => !index || (index === 1 ? !e.end : e.end));
-  const source = page ? processRows().slice().reverse() : latest().lines;
+  const source = page ? processRows().slice().reverse() : lines;
   const rows = source.filter(line => !index || line.level === index - 1);
-  return sortKey ? rows.sort((a, b) => order * (a[sortKey] - b[sortKey])) : rows;
+  return sortKey ? rows.sort((a, b) => {
+    if (a[sortKey] == null || b[sortKey] == null) return Number(a[sortKey] == null) - Number(b[sortKey] == null);
+    return order * (a[sortKey] - b[sortKey]);
+  }) : rows;
 }
 
 function renderTable() {
@@ -538,7 +497,7 @@ function renderTable() {
   const activeFilter = focus.dataset.filter;
   const activeSort = focus.dataset.sort;
   const activeLine = focus.closest("tr")?.dataset.id;
-  const labels = historyView ? ["전체", "진행 중", "종료"] : ["전체", ...names.slice(0, page?.pending ? 4 : 3)];
+  const labels = historyView ? ["전체", "진행 중", "종료"] : ["전체", ...names.slice(0, !page || page.pending ? 4 : 3)];
   $(".filters").innerHTML = labels.map((label, i) =>
     `<button data-filter="${i}" aria-pressed="${filter === i}">${label} <b>${rowsFor(i).length}</b></button>`).join("");
   $("table").className = page ? "measurements" : historyView ? "events" : "lines";
@@ -616,7 +575,6 @@ function switchView() {
     return;
   }
   if (page && !live() && (!exampleHistory.has(page) || due(processRows().at(-1).at))) refreshExample();
-  if (!page && !hosted && due(latest().at)) simulate();
   renderDashboard();
   if (needsRefresh) refresh();
 }
@@ -627,10 +585,8 @@ function showDetail(title, html) {
   $("dialog").showModal();
 }
 $("#criteria").onclick = () => showDetail("상태 판정 기준", page ? page.criteria() : `
-  <div class="detail-row">${badge(0)}<p>수율 97% 이상, 온도 75°C 미만</p></div>
-  <div class="detail-row">${badge(1)}<p>수율 95% 이상 97% 미만<br>또는 온도 75°C 이상 80°C 미만</p></div>
-  <div class="detail-row">${badge(2)}<p>수율 95% 미만 또는 온도 80°C 이상</p></div>
-  <p class="detail-note">시연용 기준입니다. 수율과 장비 온도 중 더 높은 단계가 라인 상태가 됩니다. 기준을 벗어난 지표마다 알람 1건으로 집계합니다.</p>`);
+  <p class="detail-note">LOT 통과율은 최근 24시간 동안 판정이 끝난 LOT 중 통과한 비율입니다.
+  판정 대기 및 미투입 LOT는 집계에서 제외합니다. 검사 상태와 알람은 각 공정에서 저장한 판정을 표시합니다.</p>`);
 $("#close").onclick = () => $("dialog").close();
 $("tbody").onclick = e => {
   const row = e.target.closest("[data-id]");
@@ -642,13 +598,14 @@ $("tbody").onclick = e => {
     if (e.target.closest("button")) showDetail(row.dataset.id, page.detail(found));
     return;
   }
-  const line = latest().lines[Number(row.dataset.id) - 1];
-  const readings = metrics.map(({key, label, unit}) =>
-    `<div class="detail-row">${label}<strong>${line[key].toFixed(1)}${unit}</strong>${badge(line.levels[key])}</div>`).join("");
-  showDetail(`${lineName(line.id)} · ${processes[line.id - 1][0]}`, `
-    <div class="detail-row">라인 상태${badge(line.level)}</div>${readings}
+  const line = lines[Number(row.dataset.id) - 1];
+  const inspection = line.inspection;
+  showDetail(`${lineName(line.id)} · ${line.process.name}`, `
+    <div class="detail-row">최근 검사 상태${badge(line.level)}</div>
+    <div class="detail-row">${line.process.inspection}<strong>${formatInspection(line)}</strong></div>
     <div class="detail-row">활성 알람<strong>${line.alarms}건</strong></div>
-    <p class="detail-note">${date(latest().at)} ${time(latest().at)} 기준 가상 데이터</p>`);
+    ${inspection ? `<p class="detail-note">${escapeHTML(line.lot)} · ${eventTime(new Date(inspection.measured_at))}</p>
+      <a href="#flow">LOT 추적 보기</a>` : ""}`);
 };
 $(".filters").onclick = e => {
   const button = e.target.closest("button");
@@ -673,12 +630,15 @@ $("#download").onclick = () => {
       [date(row.at) + " " + time(row.at), ...(page.item ? [row[page.item.key]] : []), ...page.columns.map(({key}) => row[key]), names[row.level]])];
   } else if (historyView) {
     data = [eventHeaders.map(h => h[0]), ...rows.map(e =>
-      [date(e.at) + " " + time(e.at), lineName(e.id), e.label, e.value, names[e.level], e.end ? date(e.end) + " " + time(e.end) : "진행 중"])];
+      [date(e.at) + " " + time(e.at), processNames[e.process] + " · " + e.equipment, e.label, e.value, names[e.level], e.end ? date(e.end) + " " + time(e.end) : "진행 중"])];
   } else {
-    data = [["갱신 시각", "생산 라인", "공정", "수율(%)", "장비 온도(°C)", "알람(건)", "상태"], ...rows.map(line =>
-      [date(latest().at) + " " + time(latest().at), lineName(line.id), processes[line.id-1][0], line.yield.toFixed(1), line.temperature.toFixed(1), line.alarms, names[line.level]])];
+    data = [["갱신 시각", "생산 라인", "공정", "LOT 통과율(%)", "통과 LOT", "판정 완료 LOT", "검사 항목", "검사값", "단위", "측정 시각", "LOT", "알람(건)", "상태"], ...rows.map(line =>
+      [date(latest().at) + " " + time(latest().at), lineName(line.id), line.process.name, line.passRate?.toFixed(1),
+        line.passed, line.decided, line.process.inspection, line.inspection?.value, line.inspection?.unit,
+        line.inspection?.measured_at, line.lot, line.alarms, names[line.level]])];
   }
-  const csv = "\uFEFF" + data.map(row => row.join(",")).join("\r\n");
+  const csvCell = value => `"${String(value ?? "").replaceAll('"', '""')}"`;
+  const csv = "\uFEFF" + data.map(row => row.map(csvCell).join(",")).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8;"}));
   const name = live() ? page.title : page ? "로컬시연_" + page.title : historyView ? "알람이력" : "공정현황";

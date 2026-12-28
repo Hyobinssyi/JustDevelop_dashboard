@@ -1,13 +1,13 @@
 const { mkdirSync, copyFileSync } = require("node:fs");
-const { openDatabase, readSamples } = require("../lib/database");
+const { openDatabase } = require("../lib/database");
+const { readOverview } = require("../lib/process-data");
 
 async function checkDatabase() {
   // Stop a bad configuration before it can replace the current production build.
   if (!process.env.DATABASE_URL) return;
   const db = openDatabase(process.env.DATABASE_URL);
   try {
-    const data = await readSamples(db);
-    if (data.length === 0) throw new Error("Invalid sample window");
+    await readOverview(db);
   } finally {
     await db.end();
   }

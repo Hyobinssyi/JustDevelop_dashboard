@@ -1,6 +1,6 @@
 # JustDevelop_dashboard
 
-FabScope는 반도체 생산 라인 4개의 가상 수율, 장비 온도, 알람을 보여 줍니다. 브라우저가 `GET /api/readings`를 호출하면 Vercel 서버 함수가 Supabase PostgreSQL에 접속합니다. DB 비밀번호는 서버에서만 사용합니다.
+FabScope는 6개 반도체 공정을 연결한 LOT 시뮬레이션의 검사값, 통과율, 알람을 보여 줍니다. 브라우저는 `GET /api/processes?view=overview`를 호출하며, DB 비밀번호는 Vercel 서버에서만 사용합니다.
 
 [운영 화면](https://justdevelop-dashboard.vercel.app) · [Vercel 프로젝트](https://vercel.com/hyobinssyi/justdevelop-dashboard)
 
@@ -12,10 +12,10 @@ FabScope는 반도체 생산 라인 4개의 가상 수율, 장비 온도, 알람
 
 > **운영 DB 변경** Vercel CLI에서 `vercel link --scope hyobinssyi --project justdevelop-dashboard`로 연결한 뒤 `npm run db:sync`를 실행하면 로컬 `.env`의 `DATABASE_URL`을 운영 비밀값으로 등록하고 현재 작업 폴더를 배포합니다. `npm run db:watch`는 파일 변경 시 같은 작업을 반복합니다. 두 명령 모두 커밋 전 변경사항까지 배포하므로 일반 코드 배포에는 `main` 푸시를 사용하세요.
 
-## 1. Supabase에 전용 테이블과 계정 만들기
+## 1. Supabase에 전용 계정과 공정 테이블 만들기
 
 1. [Supabase 대시보드](https://supabase.com/dashboard)에서 팀 조직의 프로젝트를 만들거나 선택합니다. 이 저장소의 Vercel 함수 리전은 서울(`icn1`)입니다.
-2. 프로젝트의 **SQL Editor → New query**에서 아래 SQL을 실행합니다. 새 프로젝트에서 한 번만 실행합니다. 이미 같은 이름의 계정이나 테이블이 있다면 먼저 기존 설정을 확인하세요.
+2. 프로젝트의 **SQL Editor → New query**에서 아래 SQL을 실행합니다. 새 프로젝트에서 한 번만 실행합니다. 이미 같은 이름의 계정이나 테이블이 있다면 먼저 기존 설정을 확인하세요. 초기 설정에는 과거 목업 조회용 테이블 생성이 포함됩니다.
 3. 실행 결과에 한 번 표시되는 `app_password`를 팀장 비밀번호 관리자에 보관합니다. 이 값은 앱 전용 계정의 비밀번호입니다. 결과 화면이나 값을 저장소, 이슈, 채팅에 공유하지 마세요.
 
 ```sql
@@ -47,9 +47,7 @@ SELECT current_setting('bandoche.initial_password') AS app_password;
 COMMIT;
 ```
 
-앱 계정에는 조회 권한만 부여합니다. 새 DB에서는 [예약 작업 설정 SQL](supabase/migrations/20261222153000_fabscope_cron.sql)을 SQL Editor에서 실행한 후 연결하세요. 기존 DB의 접속 주소만 바꿔도 예약 작업은 새 DB로 이전되지 않습니다.
-
-Supabase가 30초마다 네 라인의 측정값을 한 줄로 기록합니다. 중단 후에는 마지막 성공 시점 이후 빠진 값을 채우고 화면에 ‘복구됨’으로 표시합니다. 한국 시간 매일 오전 3시에 90일이 지난 측정값과 7일이 지난 두 예약 작업의 실행 기록을 정리합니다. 무료 프로젝트가 일시정지되면 다시 활성화한 뒤 복구가 시작됩니다.
+앱 계정에는 조회 권한만 부여합니다. 새 DB에서는 [공정 테이블 SQL](supabase/migrations/20261223090000_process_data.sql)과 [웨이퍼 생성 SQL](supabase/migrations/20261223090600_wafer_samples.sql)을 순서대로 실행한 뒤 [나머지 LOT 흐름 SQL](docs/lot-flow.md#팀장-설치-순서)을 적용하세요. 기존 무작위 데이터와 예약 작업을 전환하는 절차도 [LOT 흐름 문서](docs/lot-flow.md#종합현황-전환과-기존-기록-보존)에서 확인할 수 있습니다.
 
 ## 2. DATABASE_URL과 로컬 .env 설정
 
@@ -99,26 +97,18 @@ node --env-file=.env tools/build.js
 
 ## 4. 운영 연결 확인
 
-- 배포 상태가 **Ready**가 되면 운영 도메인 뒤에 `/api/readings`를 붙여 엽니다. HTTP 200과 함께 `"source": "supabase"`, `samples` 최대 20개가 반환되어야 합니다.
-- 운영 화면 상단에 **Supabase · 가상 데이터**가 표시되고 KPI 카드 3개와 라인 4개가 보이는지 확인합니다. 로컬 가상값으로도 화면이 표시되므로 연결 표시를 함께 확인하세요.
-- Supabase SQL Editor에서 아래 조회 결과의 최신 시각과 측정값을 API의 마지막 샘플과 비교합니다.
-
-```sql
-SELECT measured_at, readings
-FROM bandoche.demo_samples
-ORDER BY measured_at DESC
-LIMIT 3;
-```
+- 배포 상태가 **Ready**가 되면 운영 도메인의 `/api/processes?view=overview`를 엽니다. HTTP 200과 함께 `"source": "supabase"`, `"view": "overview"`, `items[0]`의 집계 기간과 LOT·알람 기록이 반환되어야 합니다.
+- 운영 화면 상단에서 **Supabase · LOT 시뮬레이션**을 확인합니다. 공정별 최근 검사값과 LOT ID를 [LOT 상세 조회](docs/lot-flow.md#조회)와 대조합니다.
 
 | 증상 | 확인할 내용 |
 | --- | --- |
 | HTTP 503 · `not_configured` | 운영 프로젝트에 `DATABASE_URL`을 등록하고 재배포했는지 확인합니다. |
 | 빌드 중 `Database check failed` 또는 HTTP 503 · `database_unavailable` | 프로젝트 ID, 풀러 호스트와 포트, 앱 계정 비밀번호, 표와 정책을 확인한 뒤 2단계의 로컬 검사를 실행합니다. |
-| HTTP 404 · `/api/readings` | Vercel의 루트가 저장소 최상위이고 [서버 함수](api/readings.js)가 배포에 포함됐는지 확인합니다. |
+| HTTP 404 · `/api/processes` | Vercel의 루트가 저장소 최상위이고 [서버 함수](api/processes.js)가 배포에 포함됐는지 확인합니다. |
 
 ## 팀원용 오프라인 실행
 
-`index.html`을 직접 열면 브라우저가 가상 데이터를 생성합니다. 운영 DB 접속 정보 없이 화면을 확인할 수 있습니다. 테스트와 정적 빌드에는 Node.js 24와 npm을 사용합니다.
+`index.html`을 직접 열면 웨이퍼·산화 예시 화면을 확인할 수 있습니다. 종합현황의 LOT 집계와 알람 이력은 배포 주소에서 표시됩니다. 테스트와 정적 빌드에는 Node.js 24와 npm을 사용합니다.
 
 ```sh
 npm ci

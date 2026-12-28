@@ -28,7 +28,7 @@
 
 - 앞 공정의 마지막 검사가 판정되지 않았거나 판정 대기가 있으면 다음 공정에 투입하지 않는다. 6시간 넘게 투입되지 않은 LOT는 더 이상 투입하지 않는다.
 - 판정에는 작업 시작 시각에 유효한 기준을 쓴다. 이 네 공정의 기준 수정 화면은 아직 없다.
-- 종합 현황 아래 표의 네 라인 수율·온도는 기존 `demo_samples` 값이다. LOT 기록과 섞지 않는다.
+- 종합현황의 네 라인은 최근 24시간 LOT 통과율과 대표 검사값을 같은 LOT 기록에서 읽는다.
 
 ## 조회
 
@@ -56,6 +56,28 @@ FROM cron.job_run_details d JOIN cron.job j USING (jobid)
 WHERE j.jobname IN ('fabscope-wafer-samples','fabscope-oxidation-samples','fabscope-lot-flow')
 ORDER BY d.start_time DESC LIMIT 10;
 ```
+
+## 종합현황 전환과 기존 기록 보존
+
+1. 배포 후 `/api/processes?view=overview`의 `lots`와 `alarms`를 확인한다. 정상 LOT의 6개 통과와 중지 LOT의 후속 공정 미투입을 `view=lots&lot_id=...`로 대조한다. 포토~CMP의 최신 검사값과 시각을 종합현황에서도 확인한다.
+2. 웨이퍼·산화·후속 공정의 예약 작업이 연속 성공하고 새 측정값이 저장되는지 확인한다. 운영 화면, 배포 검사, 기존 `/api/readings` 호출처의 전환을 확인한 뒤에만 운영 관리자 계정으로 아래 SQL을 실행한다.
+3. 중단 직후와 다음 예약 시각 이후에 목업 테이블의 행 수와 최신 시각을 비교한다. 공정 작업은 계속 실행되고 종합현황은 갱신되어야 한다.
+
+```sql
+SELECT cron.alter_job(jobid, active := false)
+FROM cron.job
+WHERE jobname IN ('fabscope-samples', 'fabscope-cleanup')
+  AND database = current_database() AND active;
+
+SELECT jobname, active
+FROM cron.job
+WHERE jobname IN ('fabscope-samples', 'fabscope-cleanup',
+                  'fabscope-wafer-samples', 'fabscope-oxidation-samples', 'fabscope-lot-flow');
+SELECT count(*) AS retained_rows, max(measured_at) AS last_sample
+FROM bandoche.demo_samples;
+```
+
+예약 작업을 비활성화하면 테이블의 기존 행이 보존된다. 복구가 필요하면 같은 작업을 `active := true`로 다시 켤 수 있다. [Supabase Cron 작업 관리](https://supabase.com/docs/guides/cron/quickstart#activate-deactivate-a-job)
 
 ## 검증
 
