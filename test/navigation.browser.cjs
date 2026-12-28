@@ -25,7 +25,7 @@ async function navigate(p, hash) {
 test("오프라인 공정 이동, 자동 갱신과 일시 정지, 필터 및 모바일 너비", async t => {
   const p = await openPage(t);
   await p.goto(pathToFileURL(path.resolve("dist/index.html")).href);
-  const initial = await p.textContent("#yield");
+  assert.match(await p.textContent("#feedback"), /배포된 주소/);
   await navigate(p, "wafer");
   const thickness = await p.textContent("#thickness_um");
   await p.clock.fastForward(30010);
@@ -46,7 +46,7 @@ test("오프라인 공정 이동, 자동 갱신과 일시 정지, 필터 및 모
   assert.equal(await p.locator("tbody .warning, tbody .normal").count(), 0);
   for (const hash of ["overview", "wafer", "oxidation", "alarms"]) {
     await navigate(p, hash);
-    assert.equal(await p.locator(".card .chart svg").count(), 3);
+    if (["wafer", "oxidation"].includes(hash)) assert.equal(await p.locator(".card .chart svg").count(), 3);
     for (const width of [320, 390, 768, 1366]) {
       await p.setViewportSize({width, height:800});
       assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth), hash + " " + width);
@@ -61,19 +61,52 @@ test("오프라인 공정 이동, 자동 갱신과 일시 정지, 필터 및 모
       return document.body.scrollWidth <= innerWidth && (last.top >= meta.bottom || last.right + 8 <= meta.left);
     }), "menu " + width);
   }
-  assert.equal(await p.textContent("#yield"), initial);
+  assert.ok(await p.isHidden(".summary"));
 });
+
+function overview() {
+  const decided_at = "2026-12-23T08:01:30Z";
+  const inspection = {measured_at:decided_at, level:"danger", value:271.5, unit:"nm"};
+  const lots = [
+    {process:"etch", lot_id:"BAD", status:"stopped", inspection, decided_at},
+    {process:"etch", lot_id:"GOOD", status:"passed", inspection:{...inspection, value:299, level:"normal"},
+      decided_at:"2026-12-23T07:01:30Z"},
+    {process:"photo", lot_id:"BAD", status:"passed", inspection:{...inspection, value:91, level:"normal"},
+      decided_at:"2026-12-23T01:01:30Z"}
+  ];
+  const alarms = [{process:"etch", equipment_id:"ETC-01", metric:"etch_depth_nm", opened_at:decided_at,
+    cleared_at:null, level:"danger", value:271.5, unit:"nm"}];
+  return {source:"supabase", view:"overview", items:[{
+    from_at:"2026-12-22T09:01:30Z", as_of:"2026-12-23T09:01:30Z", lots, alarms
+  }]};
+}
 
 test("종합 차트의 지표, 구간, 이동평균, 확대와 CSV 내보내기", async t => {
   const p = await openPage(t);
-  await p.goto(pathToFileURL(path.resolve("dist/index.html")).href);
-  await p.click('[data-series="temperature"]');
-  assert.equal(await p.inputValue(".trend-select select"), "temperature");
+  const snapshot = overview();
+  await p.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (!url.pathname.startsWith("/api/")) return route.fulfill({path:path.join("dist", url.pathname)});
+    if (url.pathname === "/api/processes" && url.searchParams.get("view") === "overview") {
+      return route.fulfill({json:snapshot});
+    }
+    return route.fulfill({json:{source:"supabase", items:[]}});
+  });
+  await p.goto("https://dashboard.test/index.html");
+  await p.waitForSelector("#passRate");
+  assert.equal(await p.textContent("#passRate"), "66.7");
+  assert.match(await p.locator('tbody tr[data-id="2"]').innerText(), /50\.0%[\s\S]+1\/2 LOT[\s\S]+271\.5 nm/);
+  assert.match(await p.locator('tbody tr[data-id="4"]').innerText(), /판정 대기/);
+  await p.click('tbody tr[data-id="2"] button');
+  assert.match(await p.textContent("#detail"), /271\.5 nm[\s\S]+BAD/);
+  await p.click("#close");
+  await p.click('[data-series="decided"]');
+  assert.equal(await p.inputValue(".trend-select select"), "decided");
   await p.click('.trend-ranges [data-range="10"]');
   await p.click('.trend-key [data-pref="average"]');
   await p.click(".trend-expand");
   assert.ok(await p.isVisible("body.trend-open .trend-large"));
-  await p.selectOption(".trend-select select", "yield");
+  await p.selectOption(".trend-select select", "passRate");
   await p.press(".trend-area", "ArrowLeft");
   assert.match(await p.innerText(".trend-tip:visible"), /%/);
   await p.click("#analysis .trend-expand");
@@ -85,6 +118,15 @@ test("종합 차트의 지표, 구간, 이동평균, 확대와 CSV 내보내기"
   const [download] = await Promise.all([p.waitForEvent("download"), p.click("#download")]);
   assert.match(download.suggestedFilename(), /^FabScope_.*\.csv$/);
   assert.equal(await download.failure(), null);
+  await navigate(p, "alarms");
+  assert.match(await p.textContent("tbody"), /ETC-01[\s\S]+식각 깊이[\s\S]*271\.5 nm[\s\S]+진행 중/);
+  snapshot.items[0].lots = [];
+  snapshot.items[0].alarms = [];
+  await navigate(p, "overview");
+  await p.click("#refresh");
+  await p.waitForSelector("#feedback:visible");
+  assert.match(await p.textContent("#feedback"), /판정이 완료된 LOT가 없습니다/);
+  assert.equal(await p.textContent("#passRate"), "—");
 });
 
 test("웨이퍼 맵에서 고른 위치와 검사 ID를 유지하고 산화 배치별 측정값을 조회한다", async t => {
@@ -121,16 +163,14 @@ test("웨이퍼 맵에서 고른 위치와 검사 ID를 유지하고 산화 배�
 test("느린 응답이 공정 화면을 덮지 않고, 실패 시 이전 값과 재시도를 제공한다", async t => {
   const p = await openPage(t);
   const release = Promise.withResolvers();
-  const sample = {
-    at:"2026-12-23T09:01:30Z", readings:[[96.5,72],[97,74],[99,70],[99.5,78]], recovered:true
-  };
   let fail = false;
   await p.route("**/*", async route => {
-    const asset = new URL(route.request().url()).pathname.slice(1);
-    if (asset === "api/readings") {
+    const url = new URL(route.request().url());
+    const asset = url.pathname.slice(1);
+    if (asset === "api/processes" && url.searchParams.get("view") === "overview") {
       await release.promise;
       if (fail) return route.fulfill({status:503, json:{error:"database_unavailable"}});
-      return route.fulfill({json:{source:"supabase", samples:[sample]}});
+      return route.fulfill({json:overview()});
     }
     if (["index.html","script.js","style.css"].includes(asset) || asset.startsWith("ui/")) {
       return route.fulfill({path:path.join("dist", asset)});
@@ -140,21 +180,19 @@ test("느린 응답이 공정 화면을 덮지 않고, 실패 시 이전 값과 
   await p.goto("https://dashboard.test/index.html");
   await p.waitForSelector('#feedback[data-state="pending"]');
   await navigate(p, "wafer");
-  const response = p.waitForResponse("**/api/readings");
+  const response = p.waitForResponse("**/api/processes?view=overview");
   release.resolve();
   await (await response).finished();
   // 웨이퍼 API는 막혀 있으므로 종합 현황의 성공 상태가 덮어쓰면 online이 된다.
   await p.waitForSelector('.simulation[data-state="offline"]');
   assert.match(await p.textContent("#feedback"), /웨이퍼 데이터/);
-  assert.ok(await p.isHidden("#recovery"));
   await navigate(p, "overview");
   await p.waitForSelector('.simulation[data-state="online"]');
-  assert.ok(await p.isVisible("#recovery"));
-  assert.equal(await p.textContent("#yield"), "98.0");
+  assert.equal(await p.textContent("#passRate"), "66.7");
   fail = true;
   await p.click("#refresh");
   await p.waitForSelector("#retry");
-  assert.equal(await p.textContent("#yield"), "98.0");
+  assert.equal(await p.textContent("#passRate"), "66.7");
   fail = false;
   await p.click("#retry");
   await p.waitForSelector('.simulation[data-state="online"]');
@@ -183,7 +221,6 @@ test("웨이퍼 화면의 그래프, 판정 대기, 상세와 판정 기준", as
     await navigate(p, hash);
     assert.ok(await p.isHidden("#process-view"));
     assert.ok(await p.isHidden("#process-alert"));
-    assert.equal(await p.locator('[data-filter="4"]').count(), 0);
   }
 });
 

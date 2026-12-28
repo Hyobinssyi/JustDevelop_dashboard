@@ -41,7 +41,8 @@ test("오프라인에서 문서 기준을 구분해 표시하고 입력값을 �
     assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth), "width " + width);
   }
   await p.click('nav a[href="#overview"]');
-  await p.waitForSelector(".summary .card");
+  await p.waitForSelector("#analysis .wm-id");
+  assert.match(await p.textContent("#feedback"), /배포된 주소/);
   assert.ok(await p.isHidden("#custom-view"));
   assert.ok(await p.isVisible(".actions"));
 });
