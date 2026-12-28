@@ -2,11 +2,12 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { parseEnv } = require("node:util");
+const { isDeepStrictEqual, parseEnv } = require("node:util");
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
-const { openDatabase, readSamples } = require("../lib/database");
+const { openDatabase } = require("../lib/database");
+const { readOverview } = require("../lib/process-data");
 
 process.chdir(path.resolve(__dirname, ".."));
 const watch = process.argv.includes("--watch");
@@ -54,8 +55,7 @@ async function sync() {
     report(stage);
     const db = openDatabase(value);
     try {
-      const rows = await readSamples(db);
-      if (rows.length === 0) throw new Error();
+      await readOverview(db);
     } finally {
       await db.end();
     }
@@ -80,21 +80,21 @@ async function sync() {
     if (deployment.target !== "production" || deployment.readyState !== "READY" || deploymentUrl.protocol !== "https:") throw new Error();
 
     stage = "운영 API와 DB 측정값 비교";
-    const readingsUrl = new URL("/api/readings", deploymentUrl);
+    const overviewUrl = new URL("/api/processes?view=overview", deploymentUrl);
     let response;
     for (let attempt = 0; attempt < 5; attempt++) {
-      response = await fetch(readingsUrl, {signal: AbortSignal.timeout(15000)});
+      response = await fetch(overviewUrl, {signal: AbortSignal.timeout(15000)});
       if (response.ok) break;
       if (attempt < 4) await delay(3000);
     }
     if (!response.ok) throw new Error();
-    const {samples, source} = await response.json();
-    if (source !== "supabase" || !samples?.length) throw new Error();
-    const latest = samples.at(-1);
+    const {items, source, view} = await response.json();
+    const snapshot = items?.[0];
+    if (source !== "supabase" || view !== "overview" || !Number.isFinite(Date.parse(snapshot?.as_of))) throw new Error();
     const verify = openDatabase(value);
     try {
-      const {rows} = await verify.query("SELECT readings FROM bandoche.demo_samples WHERE measured_at=$1", [latest.at]);
-      if (JSON.stringify(rows[0]?.readings) !== JSON.stringify(latest.readings)) throw new Error();
+      const [expected] = await readOverview(verify, snapshot.as_of);
+      if (!isDeepStrictEqual(expected.lots, snapshot.lots) || !isDeepStrictEqual(expected.alarms, snapshot.alarms)) throw new Error();
     } finally {
       await verify.end();
     }
