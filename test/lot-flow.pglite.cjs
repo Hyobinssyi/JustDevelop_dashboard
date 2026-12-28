@@ -40,6 +40,10 @@ test("정상 LOT은 같은 ID로 여섯 공정을 통과하고 불량 LOT은 지
   // 산화가 아직 만들지 않은 구간은 앞서 나가지 않는다.
   await tick("lot_flow", 60);
   assert.equal((await db.query("SELECT next_at FROM bandoche.lot_flow_clock")).rows[0].next_at.toISOString(), at(0));
+  // 두 번째 LOT를 만드는 중(45분)에 한국 시간 번호로 바꾼다.
+  await tick("wafer_samples", 45); await tick("oxidation_samples", 45); await tick("lot_flow", 45);
+  await db.exec(migration("20261223130000_korean_lot_id"));
+  await db.exec(migration("20261223130000_korean_lot_id"));
   for (let m = 300; m <= 1440; m += 285) {
     const end = Math.min(m, 1439.5);
     await tick("wafer_samples", end); await tick("oxidation_samples", end); await tick("lot_flow", end);
@@ -50,6 +54,11 @@ test("정상 LOT은 같은 ID로 여섯 공정을 통과하고 불량 LOT은 지
     if (!lots.has(row.lot_id)) lots.set(row.lot_id, []);
     lots.get(row.lot_id).push(row);
   }
+  // 진행 중이던 LOT는 이전 번호로 끝나고, 모든 LOT의 웨이퍼는 10장이다.
+  const made = [...lots.values()].map(rows => rows.find(row => row.process === "wafer")).sort((a, b) => a.started_at - b.started_at);
+  assert.deepEqual(made.slice(0, 3).map(row => row.lot_id), ["WF6-202606010000", "WF6-202606010030", "WF6-202606011000"]);
+  assert.equal(made.length, 48);
+  assert.ok(made.every(row => row.wafers === 10));
   const stops = {};
   let passed = 0;
   for (const [lot, rows] of lots) {

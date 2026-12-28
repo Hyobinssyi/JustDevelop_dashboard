@@ -84,10 +84,10 @@ BEGIN
   UPDATE bandoche.oxidation_sample_clock SET next_at = t;
   PERFORM bandoche.tick_oxidation_samples(t + interval '9 minutes 30 seconds');
   SELECT count(*) INTO n FROM bandoche.measurements m JOIN bandoche.process_runs r USING (run_id)
-    WHERE r.batch_id LIKE 'OX10-%-204001010000';
+    WHERE r.batch_id LIKE 'OX10-%' AND r.started_at = t;
   IF n <> 23 THEN RAISE EXCEPTION '생성 수 오류 %', n; END IF;
   IF (SELECT string_agg(w.wafer_id, ',' ORDER BY w.wafer_id) FROM bandoche.run_wafers w
-      JOIN bandoche.process_runs r USING (run_id) WHERE r.batch_id LIKE 'OX10-%-204001010000' AND w.lot_id = 'QA-WLOT')
+      JOIN bandoche.process_runs r USING (run_id) WHERE r.batch_id LIKE 'OX10-%' AND r.started_at = t AND w.lot_id = 'QA-WLOT')
      IS DISTINCT FROM 'QA-WLOT-1,QA-WLOT-3,QA-WLOT-4'
   THEN RAISE EXCEPTION 'LOT 진입 오류'; END IF;
   -- 다음 구간에는 새 LOT가 없으므로 같은 LOT를 다시 투입하지 않는다.
