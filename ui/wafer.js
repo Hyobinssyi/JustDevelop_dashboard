@@ -8,9 +8,11 @@ const waferPage = (() => {
   const pointNames = ["중앙", "상", "하", "좌", "우"];
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const fixed = value => Number.isFinite(value) ? value.toFixed(1) : "—";
-  const clock = at => time(new Date(at));
+  const clock = at => ProcessUI.clock(at);
   let data;
   let request = 0;
+  let inspector = "INS-01";
+  let inspectors = [inspector];
 
   const toRows = () => data.inspections.map(row => ({...row, at: new Date(row.measured_at)}));
 
@@ -29,19 +31,21 @@ const waferPage = (() => {
   async function load() {
     const mine = ++request;
     const api = "/api/processes?process=wafer&view=";
+    const device = encodeURIComponent(inspector);
     const from = new Date(Date.now() - WaferData.PERIOD).toISOString();
     try {
       const [equipment, latest, thresholds, history, polish, alarms, quality] = await Promise.all([
-        get(api + "equipment"), get(api + "latest"), get(api + "thresholds&equipment_id=INS-01"),
-        get(`${api}history&equipment_id=INS-01&limit=${WaferData.TREND_WINDOW}`),
-        // 웨이퍼마다 연마 신호가 3건이다. 진행 중인 작업까지 넉넉히 받는다.
-        get(`${api}history&equipment_id=POL-01&limit=${WaferData.WINDOW * 3 + 10}`),
-        get(api + "alarms&equipment_id=INS-01&limit=50"),
-        get(`/api/wafers?view=quality&equipment_id=INS-01&from=${encodeURIComponent(from)}`)
+        get(api + "equipment"), get(api + "latest"), get(api + "thresholds&equipment_id=" + device),
+        get(`${api}history&equipment_id=${device}&limit=${WaferData.TREND_WINDOW}`),
+        // 차트에서 과거 웨이퍼를 골라도 해당 작업의 신호 3건이 필요하다.
+        get(`${api}history&equipment_id=POL-01&limit=${WaferData.TREND_WINDOW * 3 + 10}`),
+        get(api + "alarms&equipment_id=" + device + "&limit=50"),
+        get(`/api/wafers?view=quality&equipment_id=${device}&from=${encodeURIComponent(from)}`)
       ]);
-      const next = WaferData.fromApi({equipment, latest, thresholds, history, polish, alarms, quality: quality[0]});
       if (mine !== request) return;
-      data = next;
+      data = WaferData.fromApi({equipment, latest, thresholds, history, polish, alarms, quality: quality[0]});
+      inspectors = [...new Set([inspector, ...equipment.filter(e => e.equipment_id.startsWith("INS-") ||
+        latest.some(row => row.equipment_id === e.equipment_id && row.stage === "inspect")).map(e => e.equipment_id)])].sort();
       page.rows = toRows();
       page.status = {state: "online", label: "Supabase · 가상 데이터",
         message: page.rows.length ? "" : "검사가 끝난 웨이퍼가 아직 없습니다. 측정 대기 중입니다."};
@@ -51,6 +55,15 @@ const waferPage = (() => {
       page.status = {state: "offline", label: page.rows.length ? "이전 측정값" : "연결 실패",
         message: "웨이퍼 데이터를 가져오지 못했습니다." + (page.rows.length ? " 마지막으로 받은 값을 표시합니다." : "")};
     }
+  }
+
+  function useInspector(id) {
+    if (inspector === id) return;
+    ++request;
+    inspector = id;
+    data = undefined;
+    page.rows = [];
+    page.status = {state: "pending", label: "연결 중", message: "웨이퍼 데이터를 불러오는 중입니다."};
   }
 
   // ---- 그래프 ----
@@ -221,6 +234,16 @@ const waferPage = (() => {
   }
 
   function render(view) {
+    const controls = $("#process-controls");
+    controls.replaceChildren();
+    ProcessUI.select(controls, {
+      label: "검사 설비", icon: "chip", value: inspector, options: inspectors.map(id => ({value:id, label:id})),
+      onChange(id) {
+        useInspector(id);
+        renderDashboard();
+        refresh();
+      }
+    });
     if (!data?.inspections.length) return;
     if (!view.querySelector("#equipment")) build(view);
     renderAlert();
@@ -236,11 +259,17 @@ const waferPage = (() => {
 
   function detail(row) {
     const line = (label, value, level) => `<div class="detail-row">${label}<strong>${value}</strong>${level === undefined ? "" : badge(level)}</div>`;
+    const t = row.criteria?.thickness_um, v = row.criteria?.ttv_um;
+    const limits = [
+      t && `기판 두께 ${t.target} ± ${t.normal} µm`,
+      v && `TTV ${v.normal} µm 이하`
+    ].filter(Boolean);
     return `<div class="detail-row">판정${badge(row.level)}</div>
       ${line("기판 두께 (평균)", fixed(row.thickness_um) + " µm", row.levels.thickness_um)}
       ${line("두께 편차 (TTV)", fixed(row.ttv_um) + " µm", row.levels.ttv_um)}
       ${pointNames.map((name, i) => line(name, fixed(row.points_um?.[i]) + " µm")).join("")}
       ${line(`연마 압력${row.polish_count > 1 ? ` (${row.polish_count}회 평균)` : ""}`, fixed(row.polish_pressure_kpa) + " kPa")}
+      ${limits.length ? `<p class="detail-note">검사 당시 정상 범위 · ${esc(limits.join(", "))}</p>` : ""}
       <p class="detail-note">${row.polished_at ? `${clock(row.polished_at)} 연마 (${esc(row.polisher_id)}) · ` : ""}${clock(row.measured_at)} 검사 (${esc(row.equipment_id)})</p>`;
   }
 
@@ -283,7 +312,8 @@ const waferPage = (() => {
     title: "웨이퍼 제조",
     panel: "웨이퍼 검사 기록",
     get trend() { return data?.trend; },
-    get thicknessTarget() { return data?.criteria.thickness_um?.target; },
+    get quality() { return data?.quality; },
+    useInspector,
     columns: [
       {key: "thickness_um", label: "기판 두께", unit: "µm", icon: "layers"},
       {key: "ttv_um", label: "두께 편차", unit: "µm", icon: "trend"},

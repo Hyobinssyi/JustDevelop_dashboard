@@ -92,9 +92,31 @@
 .trend-key i { width: 17px; height: 2px; border-radius: 1px; background: var(--series); }
 .trend-key [data-pref=average] i { background: var(--average); }
 .trend-key [data-pref=goal] i { background: none; height: 0; border-top: 2px dashed #9895ad; }
+.trend-key [data-pref=normal] i { width: 15px; height: 10px; border-radius: 2px; border: 1px solid #59b09b75; background: #4dc9a524; }
 .trend-key [aria-pressed=false] { text-decoration: line-through; opacity: .72; }
 .trend-key button:hover { color: white; }
 .trend-time { margin-left: auto; }
+.trend-process {
+  min-height: 429px;
+  background: radial-gradient(ellipse at 10% -30%, color-mix(in srgb, var(--series) 11%, transparent), transparent 72%), #151520;
+}
+.trend-process .trend-ranges [aria-pressed=true] { color: var(--series); background: color-mix(in srgb, var(--series) 21%, #12121f); }
+.trend-process .trend-stats { text-align: right; white-space: nowrap; flex-wrap: wrap; }
+.trend-process .trend-header .dot { display: inline-block; width: 6px; height: 6px; }
+.trend-process .trend-key { color: #c2bfd7; }
+@container (min-width: 671px) {
+  .trend-process .trend-select { font-size: 19px; }
+  .trend-process .trend-ranges button, .trend-process .trend-header .badge, .trend-process .trend-stats span,
+  .trend-process .trend-delta small, .trend-process .trend-key { font-size: 13px; }
+  .trend-process .trend-quote { min-height: 80px; margin: 0; }
+  .trend-process .trend-quote > strong { font-size: 43px; font-weight: 650; }
+  .trend-process .trend-delta { font-size: 15px; padding-top: 13px; }
+  .trend-process .trend-stats b { font-size: 17px; font-weight: 650; }
+  .trend-process .trend-area { margin: 0; }
+  .trend-process .trend-area text { font-size: 12.5px; }
+  .trend-process .trend-area .trend-tag { font-size: 13.5px; }
+  .trend-process .trend-key { gap: 24px; }
+}
 .trend-panel.trend-large {
   position: fixed;
   inset: 2.5vw;
@@ -104,7 +126,8 @@
   box-shadow: 0 0 0 150vmax #080812ed;
 }
 body.trend-open { overflow: hidden; }
-body.trend-open main > :not(#analysis), body.trend-open .analysis-side, body.trend-open .topbar { pointer-events: none; }
+body.trend-open main, body.trend-open .topbar { pointer-events: none; }
+body.trend-open .trend-large { pointer-events: auto; }
 @container (max-width: 670px) {
   .trend-header { gap: 7px; }
   .trend-select { gap: 5px; font-size: 16px; }
@@ -136,6 +159,8 @@ body.trend-open main > :not(#analysis), body.trend-open .analysis-side, body.tre
   .trend-key span, .trend-key button { gap: 4px; }
   .trend-key { font-size: 10.5px; gap: 8px; }
   .trend-stats { gap: 8px; }
+  .trend-process .trend-stats { justify-content: space-between; }
+  .trend-process .trend-stats div { display: block; text-align: left; }
 }
 @media (max-width: 1150px) {
   .trend-panel { padding: 17px 18px 14px; }

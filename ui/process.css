@@ -1,0 +1,153 @@
+/* 공정 모니터링의 공통 탭과 측정 카드 */
+main.monitoring { --process: var(--violet); --process-grid: minmax(0, 1.945fr) minmax(345px, 1fr); }
+main[data-view=oxidation] { --process: #5ae2c6; }
+main[data-view=photo] { --process: #c09bff; }
+main[data-view=etch] { --process: #77baff; }
+main:is([data-view=photo],[data-view=etch]) > :not(.headline, #pattern-view) { display: none !important; }
+main.monitoring .headline { gap: 14px; align-items: center; min-height: 50px; }
+main.monitoring .headline .title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.process-tabs, #process-controls, .process-select, .process-steps,
+.process-stats h3, .process-verdict > div { display: flex; align-items: center; }
+.process-tabs { gap: 5px; margin-right: auto; white-space: nowrap; }
+.process-tabs a {
+  gap: 10px; height: 45px; padding: 0 17px; border-radius: 11px; color: #a5a4bf;
+  font-size: 18px; font-weight: 600; border: 1px solid transparent;
+}
+.process-tabs b { color: #9190a7; font-size: 14px; font-weight: 650; letter-spacing: .015em; }
+.process-tabs a:hover { background: var(--hover); color: white; }
+.process-tabs a[aria-current] {
+  color: #f8f6ff; border-color: color-mix(in srgb, var(--process) 45%, #13121e);
+  background: color-mix(in srgb, var(--process) 14%, #13121e);
+}
+.process-tabs a[aria-current] b { color: var(--process); }
+#process-controls { gap: 10px; min-width: 0; }
+#process-controls:empty { display: none; }
+#process-controls:not(:empty)::after { content: ""; width: 1px; height: 18px; background: var(--line); margin: 0 3px; }
+.process-select {
+  position: relative; min-width: 0; height: 36px; gap: 8px; justify-content: center; padding: 0 12px;
+  border: 1px solid #373547; background: #191824; border-radius: 9px;
+  font-weight: 520; font-size: 14px; color: #e1dff2;
+}
+.process-select span { overflow: hidden; text-overflow: ellipsis; max-width: 185px; white-space: nowrap; }
+.process-select > svg:last-child { color: var(--muted); }
+.process-select:focus-within, .process-select:hover { border-color: var(--process); }
+.process-select select { position: absolute; inset: 0; width: 100%; opacity: 0; font: inherit; cursor: pointer; }
+.process-select select:disabled { cursor: default; }
+.process-select option { background: var(--panel); color: var(--ink); }
+#pattern-view, main.monitoring #analysis { margin-top: 17px; }
+main[data-view=wafer] #analysis .analysis-grid, #pattern-view .analysis-grid, .process-stats {
+  display: grid; grid-template-columns: var(--process-grid); gap: 18px;
+}
+.process-steps {
+  height: 52px; justify-content: space-evenly; gap: 5px; color: #c2c0d5;
+  font-size: 13.5px; border-top: 1px solid var(--line);
+}
+.process-steps > svg { color: #807a9c; }
+.process-steps span:last-child { color: var(--process); font-weight: 650; }
+.process-stats { margin: 16px 0; }
+.process-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
+.process-stat, .process-verdict {
+  min-width: 0; min-height: 120px; border: 1px solid var(--line); border-radius: 16px;
+  background: var(--panel); padding: 16px 19px; position: relative;
+}
+.process-stats h3 { margin: 0; gap: 9px; font-size: 15px; color: #deddee; font-weight: 560; }
+.process-stat h3 svg, .process-spark { color: var(--tone); }
+.process-stat strong { font-size: 29px; font-weight: 650; line-height: 1.26; display: inline-block; margin: 4px 0; white-space: nowrap; }
+.process-stat strong small { font-size: 15px; color: #c5c1d8; }
+.process-stats small { font-size: 13px; color: #b3afc6; font-weight: 450; }
+.process-stat > small { display: block; max-width: 64%; }
+.process-spark { position: absolute; right: 5%; top: 33%; width: 34%; max-height: 65px; stroke-linecap: round; stroke-linejoin: round; }
+.process-verdict {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 6px;
+  background: linear-gradient(115deg, color-mix(in srgb,var(--status) 9%,#161522), #181723);
+  border-color: color-mix(in srgb,var(--status) 28%,#191924); padding: 15px 20px;
+}
+.process-verdict h3 { font-size: 16px; font-weight: 650; color: var(--status); }
+.process-verdict p { color: #e5e2f1; font-size: 14px; word-break: keep-all; overflow-wrap: anywhere; }
+.process-verdict > div { justify-content: space-between; gap: 6px; }
+.process-verdict button { color: var(--status); font-size: 13px; font-weight: 580; white-space: nowrap; gap: 5px; }
+.process-verdict button:hover { text-decoration: underline; }
+main[data-view=wafer] #records { margin-bottom: 16px; }
+main[data-view=wafer] #records .panel-head { padding-block: 12px; }
+main[data-view=wafer] #records .table-scroll { max-height: 300px; }
+main[data-view=wafer] #records th { position: sticky; top: 0; z-index: 1; height: 39px; background: #141420; font-size: 13px; }
+main[data-view=wafer] #records td { height: 47px; font-size: 14px; }
+#records tr[data-id] { cursor: pointer; }
+#records tr[aria-current] { background: #b69aff10; }
+#records tr[aria-current] td:first-child { box-shadow: inset 3px 0 var(--process); color: var(--process); }
+#records tr[aria-current] .item { color: var(--process); }
+#latest-inspection { margin: 15px 0; }
+#latest-inspection summary { color: #c4bfdc; width: fit-content; cursor: pointer; font-size: 14px; }
+#latest-inspection summary:hover { color: var(--ink); }
+@media (max-width: 1300px) {
+  .process-tabs a { padding: 0 11px; font-size: 16px; gap: 7px; }
+  .process-select { font-size: 13px; gap: 6px; padding: 0 9px; }
+  .process-stat, .process-verdict { padding: 14px; }
+  .process-metrics { gap: 11px; }
+  .process-stat strong { font-size: 25px; }
+  .process-stat h3 { font-size: 14px; }
+  .process-stat > small { font-size: 12px; }
+  .process-spark { width: 30%; }
+}
+@media (max-width: 1150px) {
+  main.monitoring .headline { flex-wrap: wrap; gap: 10px; }
+  .process-tabs { gap: 2px; }
+  .process-tabs a { font-size: 15px; padding: 0 8px; }
+  .process-tabs b { font-size: 12px; }
+  main.monitoring .actions { gap: 10px; }
+  .process-select span { max-width: 125px; }
+  .process-stat strong { font-size: 23px; }
+  .process-stat strong small { font-size: 13px; }
+  main[data-view=wafer] #analysis .analysis-grid, #pattern-view .analysis-grid, .process-stats { gap: 13px; }
+}
+@media (max-width: 1050px) {
+  .process-stats { grid-template-columns: minmax(0,1fr); }
+  .process-verdict { min-height: 0; }
+  .process-stat > small { max-width: 66%; }
+  main.monitoring .headline:has(#process-controls:not(:empty)) .process-tabs { width: 100%; }
+  main.monitoring .actions { margin-left: auto; }
+  #process-controls:not(:empty)::after { display: none; }
+  .process-select span { max-width: 180px; }
+}
+@media (max-width: 900px) {
+  main[data-view=wafer] #analysis .analysis-grid, #pattern-view .analysis-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 720px) {
+  main.monitoring .headline { align-items: center; flex-direction: row; }
+  .process-tabs { width: 100%; justify-content: space-between; }
+  .process-tabs a { justify-content: center; height: 40px; padding: 0 10px; flex-grow: 1; }
+  .process-metrics { gap: 7px; }
+  .process-stat { min-height: 100px; padding: 12px 10px; }
+  .process-stat h3 { font-size: 13px; gap: 5px; }
+  .process-stat > small { max-width: 100%; }
+  .process-stat strong { font-size: 22px; }
+  .process-spark { position: static; width: 100%; display: block; height: 42px; margin-top: 5px; }
+  .process-select span { max-width: 145px; }
+  .process-steps { font-size: 13px; }
+}
+@media (max-width: 540px) {
+  #process-controls { width: 100%; gap: 8px; }
+  .process-select { flex-grow: 1; }
+  .process-select span { max-width: none; }
+  .process-tabs a { font-size: clamp(12px,3.35vw,15px); gap: 4px; padding: 0 4px; }
+  .process-tabs b { font-size: 11px; }
+  .process-stat { display: flex; flex-direction: column; padding: 11px 7px; border-radius: 11px; }
+  .process-stat h3 { font-size: clamp(11px,2.9vw,13px); }
+  .process-stat h3 svg { display: none; }
+  .process-stat strong { font-size: clamp(17px,4.5vw,23px); }
+  .process-stat strong small, .process-stat > small { font-size: 11px; }
+  .process-stat > small { margin-bottom: auto; word-break: keep-all; }
+  .process-stats { gap: 9px; margin: 12px 0; }
+  .process-spark { height: 35px; }
+  .process-steps { gap: 1px; font-size: 12px; }
+  .process-verdict p { font-size: 13px; }
+  .process-verdict small { font-size: 12px; }
+  main[data-view=wafer] #records td { height: 44px; font-size: 12px; }
+}
+@media (max-width: 365px) {
+  .process-tabs a { padding-inline: 2px; }
+  .process-tabs b { font-size: 10px; }
+  .process-select { padding-inline: 7px; }
+  .process-steps svg { width: 12px; }
+  .process-stat strong { white-space: normal; }
+}

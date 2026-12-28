@@ -25,6 +25,7 @@ const flowPage = (() => {
   let items = null;
   let lots = [];
   let picked = null;
+  let linkedLot = null;
   let filter = "all";
   let step = "photo";
   let condition = [];
@@ -72,6 +73,13 @@ const flowPage = (() => {
       const target = step;
       const [rows, history] = await Promise.all([get(URL), get(`/api/processes?view=history&process=${target}&limit=10`)]);
       if (mine !== request) return;
+      // 상세 화면은 LOT 추적의 기본 조회 범위보다 오래된 검사를 선택할 수 있다.
+      const linked = linkedLot;
+      if (linked && !rows.some(row => row.lot_id === linked && row.process === "wafer")) {
+        const extra = await get(`/api/processes?view=lots&lot_id=${encodeURIComponent(linked)}`);
+        if (mine !== request) return;
+        if (linkedLot === linked) rows.push(...extra.filter(row => row.lot_id === linked));
+      }
       items = rows;
       lots = group(rows);
       // 최근 작업 한 건의 장비 조건만 시간순으로 쓴다.
@@ -183,13 +191,20 @@ const flowPage = (() => {
     const focus = document.activeElement?.closest?.("#custom-view button")?.dataset;
     const top = root.querySelector(".flow-list")?.scrollTop ?? 0;
     const visible = lots.filter(matches);
-    if (!visible.some(({id}) => id === picked)) picked = (visible.find(({last}) => last !== "wafer") || visible[0])?.id ?? null;
+    if (linkedLot) {
+      const index = visible.findIndex(lot => lot.id === linkedLot);
+      if (index > 0) visible.unshift(...visible.splice(index, 1));
+    } else if (!visible.some(({id}) => id === picked)) {
+      picked = (visible.find(({last}) => last !== "wafer") || visible[0])?.id ?? null;
+    }
     const notice = failed ? `<p class="manage-notice" data-state="offline" role="status">${items ? "새 데이터를 가져오지 못해 이전 기록을 표시합니다." : "LOT 기록을 가져오지 못했습니다."}<button class="btn" data-retry>다시 시도</button></p>` : "";
     root.innerHTML = notice + (!items ? (failed ? "" : '<p class="manage-notice" role="status">LOT 기록을 불러오는 중입니다.</p>') : `<div class="flow-grid">
         <section class="panel box"><h2>${icon("layers", 19)}LOT 목록</h2><div class="flow-tabs" role="group" aria-label="LOT 상태">${FILTERS.map(([id, label]) =>
           `<button class="btn" data-filter-lot="${id}" aria-pressed="${id === filter}">${label}</button>`).join("")}</div>
           <div class="flow-list">${lotList(visible)}</div></section>
-        <section class="panel box" aria-live="polite">${lotDetail() || '<p class="ox-note">표시할 LOT 기록이 없습니다.</p>'}</section></div>
+        <section class="panel box" aria-live="polite">${lotDetail() || (linkedLot
+          ? `<p class="ox-note">${esc(linkedLot)}의 공정 이력이 없습니다.</p>`
+          : '<p class="ox-note">표시할 LOT 기록이 없습니다.</p>')}</section></div>
       <section class="panel box">${processView()}</section>
       <p class="caution">모든 값은 가상 시연용입니다. 30초마다 저장된 기록을 다시 읽습니다.</p>`);
     if (root.querySelector(".flow-list")) root.querySelector(".flow-list").scrollTop = top;
@@ -211,6 +226,17 @@ const flowPage = (() => {
   }
   const hideTips = () => root.querySelectorAll(".flow-tip").forEach((box) => { box.hidden = true; });
 
+  function openLot(id, process) {
+    linkedLot = picked = id;
+    filter = "all";
+    step = process;
+    condition = [];
+    items = null;
+    lots = [];
+    failed = false;
+    location.hash = "#flow";
+  }
+
   function open(container) {
     if (root !== container) {
       root = container;
@@ -218,8 +244,8 @@ const flowPage = (() => {
         if (location.hash !== "#flow") return;
         const data = event.target.closest("button")?.dataset;
         if (!data) return;
-        if (data.lot) { picked = data.lot; render(); }
-        else if (data.filterLot) { filter = data.filterLot; render(); }
+        if (data.lot) { linkedLot = null; picked = data.lot; render(); }
+        else if (data.filterLot) { linkedLot = null; filter = data.filterLot; render(); }
         else if (data.step) { step = data.step; condition = []; render(); load(); }
         else if ("retry" in data) load();
       });
@@ -267,6 +293,6 @@ const flowPage = (() => {
     });
   }
 
-  return {title: "LOT 추적", open, cards, group};
+  return {title: "LOT 추적", open, openLot, cards, group};
 })();
 if (typeof module !== "undefined") module.exports = flowPage;

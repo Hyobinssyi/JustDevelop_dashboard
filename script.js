@@ -2,6 +2,13 @@
 
 const $ = (selector) => document.querySelector(selector);
 const paths = {
+  wave: '<path d="M2 12h4l3-9 5 18 3-9h5"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
+  etch: '<path d="M2 7h6v10h8V7h6M2 21h20M12 2v10m-2-2 2 2 2-2"/>',
+  arrow: '<path d="M5 12h14m-5-5 5 5-5 5"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
+  ok: '<circle cx="12" cy="12" r="10"/><path d="m7 12 3 3 7-7"/>',
+  alert: '<path d="M10.4 4a1.8 1.8 0 0 1 3.2 0l8.2 14a1.9 1.9 0 0 1-1.6 3H3.8a1.9 1.9 0 0 1-1.6-3ZM12 10v4m0 3v.2"/>',
   settings: '<path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/>',
   wafer: '<circle cx="12" cy="12" r="9"/><path d="M4 9h16M4 15h16M9 4v16M15 4v16"/>',
   layers: '<path d="m2 7 10-5 10 5-10 5-10-5zm0 5 10 5 10-5M2 17l10 5 10-5"/>',
@@ -54,8 +61,8 @@ let samples = [];
 let events = [];
 let lines = [];
 const pad = n => String(n).padStart(2, "0");
-const date = d => `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`;
-const time = d => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+const date = d => ProcessUI.stamp(d).slice(0, 10);
+const time = ProcessUI.clock;
 const latest = () => samples.at(-1);
 const lineName = id => `LINE ${pad(id)}`;
 const badge = level => `<span class="badge ${styles[level]}"><b class="dot"></b>${names[level]}</span>`;
@@ -67,7 +74,9 @@ const overviewColumns = [
 ];
 const pages = new Map([["#wafer", waferPage], ["#oxidation", oxidationPage]]);
 // 측정값 표 대신 화면 전체를 직접 그리는 메뉴.
-const customPages = new Map([["#manage", managePage], ["#flow", flowPage]]);
+const customPages = new Map([
+  ["#manage", managePage], ["#flow", flowPage], ["#photo", patternPage], ["#etch", patternPage]
+]);
 let page;
 let custom;
 const exampleHistory = new Map();
@@ -75,8 +84,14 @@ const exampleHistory = new Map();
 // load가 있는 공정 화면은 HTTP에서 DB 값을 쓴다. 파일로 직접 열면 시연값을 쓴다.
 const live = () => Boolean(page?.load) && hosted;
 
-function processRows() {
+function latestReadings() {
   return live() ? page.rows : exampleHistory.get(page).rows;
+}
+
+// 웨이퍼는 오래된 검사를 고르면 표와 내보내기의 구간만 옮긴다.
+function processRows() {
+  const rows = latestReadings();
+  return page === waferPage ? waferAnalysis.tableRows(rows) : rows;
 }
 
 function refreshExample() {
@@ -190,11 +205,12 @@ function renderDashboard() {
   if (live() && !page.rows.length) {
     FabTrend.dispose();
     $("#analysis").replaceChildren();
+    $("#latest-inspection").hidden = true;
     $("#current-status").textContent = "";
     return;
   }
   const analysis = $("#analysis");
-  if (page === waferPage) waferAnalysis.render(analysis, processRows());
+  if (page === waferPage) waferAnalysis.render(analysis, latestReadings());
   else if (page === oxidationPage) oxidationAnalysis.render(analysis, processRows());
   else if (!historyView) renderOverview(analysis);
   renderSummary();
@@ -272,6 +288,7 @@ function renderProcessCards() {
 }
 
 async function refresh() {
+  if (custom === patternPage) return patternPage.refresh();
   if (custom) return;
   renderProcessCards();
   if (live()) {
@@ -393,7 +410,8 @@ $(".summary").onclick = e => {
 };
 
 function renderSummary() {
-  const rows = page ? processRows() : samples;
+  $("#latest-inspection").hidden = page !== waferPage;
+  const rows = page ? latestReadings() : samples;
   const columns = page ? page.columns : overviewColumns;
   $(".summary").hidden = historyView;
   $(".summary").innerHTML = columns.map((column, i) => metricCard(column, rows, i)).join("");
@@ -450,6 +468,20 @@ function processHeaders() {
   return [["측정 시각", item ? 15 : 21, "at"], ...(item ? [[item.label, 17]] : []), ...columns, ["상태", item ? 17 : 16]];
 }
 
+function highlightWafer(id, reveal) {
+  for (const row of document.querySelectorAll("#records tbody [data-id]")) {
+    if (row.dataset.id !== id) continue;
+    row.setAttribute("aria-current", "true");
+    if (!reveal) return;
+    const scroll = row.closest(".table-scroll");
+    const bounds = scroll.getBoundingClientRect();
+    const rect = row.getBoundingClientRect();
+    const top = bounds.top + scroll.querySelector("thead").offsetHeight;
+    if (rect.top < top) scroll.scrollTop += rect.top - top;
+    else if (rect.bottom > bounds.bottom) scroll.scrollTop += rect.bottom - bounds.bottom;
+  }
+}
+
 function rowsFor(index) {
   if (historyView) return events.filter(e => !index || (index === 1 ? !e.end : e.end));
   const source = page ? processRows().slice().reverse() : lines;
@@ -478,7 +510,9 @@ function renderTable() {
       `<button data-sort="${key}">${label}<i>${icon(symbol, 16)}</i></button>` : label}</th>`;
   }).join("") + "</tr>";
   const rows = rowsFor(filter);
+  const previous = $("#records tr[aria-current]")?.dataset.id;
   $("tbody").innerHTML = rows.map(page ? processRow : historyView ? eventRow : lineRow).join("");
+  if (page === waferPage) highlightWafer(waferAnalysis.selectedId, previous !== waferAnalysis.selectedId);
   $("#empty").hidden = rows.length > 0;
   if (activeFilter) $(`[data-filter="${activeFilter}"]`)?.focus({preventScroll:true});
   if (activeSort) $(`[data-sort="${activeSort}"]`)?.focus({preventScroll:true});
@@ -486,9 +520,12 @@ function renderTable() {
 }
 
 function switchView() {
+  if (custom === patternPage) patternPage.close();
   FabTrend.dispose();
   mapRequest?.abort();
   $("#analysis").replaceChildren();
+  $("#process-controls").replaceChildren();
+  $("#pattern-view").replaceChildren();
   const hash = location.hash;
   page = pages.get(hash);
   custom = customPages.get(hash);
@@ -497,20 +534,38 @@ function switchView() {
   sortKey = "";
   if ($("dialog").open) $("dialog").close();
   const route = page || custom || historyView ? hash : "#overview";
+  const pattern = custom === patternPage;
+  const monitoring = Boolean(page || pattern);
   if ($("main").dataset.view !== route.slice(1)) window.scrollTo(0, 0);
   $("main").dataset.view = route.slice(1);
+  $("main").classList.toggle("monitoring", monitoring);
+  $(".process-tabs").hidden = !monitoring;
+  $("#monitor").classList.toggle("in-process", monitoring);
   document.querySelectorAll("nav a").forEach(link => {
-    if (link.hash === route) link.setAttribute("aria-current", "page");
+    if (link.hash === route && link.id !== "monitor") link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
-  const title = (page || custom)?.title || (historyView ? "알람 이력" : "종합 현황");
+  const title = pattern ? (hash === "#photo" ? "포토" : "식각") :
+    (page || custom)?.title || (historyView ? "알람 이력" : "종합 현황");
   document.title = `${title} · FabScope`;
   $("h1").textContent = title;
   $("#criteria").hidden = Boolean(page && !page.criteria);
   $("#panel-title").textContent = page?.panel || (historyView ? "알람 이력" : "라인별 공정 현황");
   $(".table-scroll").scrollLeft = 0;
-  $("main").classList.toggle("custom", Boolean(custom));
-  $("#custom-view").hidden = !custom;
+  $("main").classList.toggle("custom", Boolean(custom && !pattern));
+  $("#custom-view").hidden = !custom || pattern;
+  $("#pattern-view").hidden = !pattern;
+  $("#latest-inspection").hidden = true;
+  if (page === waferPage) $("#latest-inspection").append($(".summary"));
+  else $("#analysis").after($(".summary"));
+  if (pattern) {
+    $("#current-status").textContent = "";
+    $("#refresh").disabled = false;
+    $("#refresh").setAttribute("aria-busy", "false");
+    $("#refresh span").textContent = "새로고침";
+    patternPage.open(route.slice(1), $("#pattern-view"), $("#process-controls"));
+    return;
+  }
   const due = at => $("#auto").checked && Date.now() - at >= interval;
   const needsRefresh = !custom && (live() || (!page && hosted && (!lastRequest || due(lastRequest))));
   if (!needsRefresh) renderProcessCards();
@@ -538,7 +593,9 @@ $("tbody").onclick = e => {
   if (!row) return;
   if (page) {
     const found = processRows().find(item => item[page.item.key] === row.dataset.id);
-    if (found) showDetail(row.dataset.id, page.detail(found));
+    if (!found) return;
+    if (page === waferPage) waferAnalysis.select(row.dataset.id);
+    if (e.target.closest("button")) showDetail(row.dataset.id, page.detail(found));
     return;
   }
   const line = lines[Number(row.dataset.id) - 1];

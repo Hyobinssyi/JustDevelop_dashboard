@@ -1,0 +1,87 @@
+/* 두 공정은 같은 LOT·작업 단위로 검사하고 위치 대신 단면을 비교한다. */
+.pattern-notice, .pattern-empty {
+  padding: 18px; margin: 12px 0; text-align: center; color: var(--muted);
+  background: var(--panel); border-radius: 12px; font-size: 14px;
+}
+.pattern-notice button { margin-left: 12px; }
+.pattern-side {
+  display: flex; flex-direction: column; padding: 21px 22px 0;
+  background: radial-gradient(ellipse at 50% 33%, #25213a 0, transparent 62%), var(--panel);
+}
+.pattern-head, .pattern-head h2, .pattern-picker {
+  display: flex; justify-content: space-between; align-items: center; gap: 9px;
+}
+.pattern-head { min-height: 32px; color: var(--muted); font-size: 13px; }
+.pattern-head h2 { color: var(--ink); letter-spacing: -.04em; font-weight: 630; }
+.pattern-head h2 svg { color: var(--diagram-color); }
+.pattern-section { flex: 1; position: relative; min-height: 205px; display: grid; place-items: center; color: var(--muted); }
+.pattern-section svg { position: absolute; width: 100%; height: 100%; }
+.pattern-picker { height: 36px; margin: 5px 8px 10px; font-size: 13px; color: var(--muted); }
+.pattern-picker button { flex-shrink: 0; width: 29px; height: 29px; border-radius: 7px; border: 1px solid #373549; }
+.pattern-picker button:disabled { opacity: .4; cursor: default; }
+.pattern-picker button:not(:disabled):hover { background: var(--hover); color: white; }
+.pattern-prev svg { transform: rotate(180deg); }
+.pattern-picker span { overflow-wrap: anywhere; text-align: center; }
+.pattern-picker strong { color: var(--ink); margin-left: 5px; font-size: 14px; font-weight: 570; }
+.pattern-log .panel-head { padding-block: 12px; }
+.pattern-log .panel-head small { color: var(--muted); }
+.pattern-log .filters button { padding: 5px 12px; }
+.pattern-log table { min-width: 800px; table-layout: auto; }
+.pattern-log th { height: 39px; font-size: 13px; text-align: left; }
+.pattern-log td { height: 47px; text-align: left; }
+.pattern-log td:first-child { font-weight: 500; }
+.pattern-log td:nth-child(2) button { font-weight: 570; }
+.pattern-log td:last-child { padding-right: 21px; color: var(--muted); }
+.pattern-log .badge { font-size: 12px; padding: 3px 10px; }
+.pattern-log tbody tr { cursor: pointer; }
+.pattern-log tbody tr:hover { background: var(--hover); }
+.pattern-log tr[aria-selected=true] {
+  background: color-mix(in srgb, var(--diagram-color) 5%, transparent);
+  box-shadow: inset 3px 0 var(--diagram-color);
+}
+.pattern-log tr[aria-selected=true] td:is(:first-child, :nth-child(2)) { color: var(--diagram-color); }
+.pattern-log .pattern-csv:disabled { opacity: .5; cursor: default; }
+.pattern-log .table-scroll { scrollbar-color: #4d4864 transparent; }
+@media (max-width: 1000px) {
+  .pattern-side { padding: 15px 14px 0; }
+  .pattern-head h2 { font-size: 16px; }
+  .pattern-log .filters button { padding-inline: 8px; }
+  .pattern-log .panel-head small { display: none; }
+}
+@media (max-width: 900px) {
+  .pattern-section { height: clamp(205px, 54vw, 308px); flex: none; }
+  .pattern-picker, .pattern-side .process-steps { width: 100%; max-width: 480px; margin-inline: auto; }
+}
+@media (max-width: 720px) {
+  .pattern-log .pattern-csv { margin-left: auto; }
+  .pattern-log .filters button { padding-inline: 0; }
+  .pattern-log table { min-width: 0; white-space: normal; }
+  .pattern-log thead { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+  .pattern-log tbody { display: block; }
+  .pattern-log tr {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr 1fr auto;
+    gap: 11px 6px; align-items: center; padding: 12px 14px;
+    border-top: 1px solid var(--line);
+  }
+  .pattern-log td { display: block; font-size: 13px; height: auto; padding: 0; border: 0; }
+  .pattern-log td:nth-child(2) { grid-area: 1 / 1 / 2 / 3; overflow-wrap: anywhere; }
+  .pattern-log td:nth-child(2) button { text-align: left; }
+  .pattern-log td:first-child { grid-area: 1 / 3; color: var(--muted); font-size: 12px; }
+  .pattern-log td:nth-child(6) { grid-area: 1 / 4; }
+  .pattern-log td:last-child { display: none; }
+  .pattern-log td:nth-child(3)::before, .pattern-log td:nth-child(4)::before,
+  .pattern-log td:nth-child(5)::before, .pattern-log td:nth-child(7)::before {
+    content: attr(data-field); display: block; font-size: 11px; color: var(--muted);
+  }
+  .pattern-log .badge { padding-inline: 6px; white-space: nowrap; font-size: 11px; }
+}
+@media (max-width: 380px) {
+  .pattern-log tr { padding-inline: 8px; }
+  .pattern-log td, .pattern-log td:first-child { font-size: 11px; }
+  .pattern-log td:nth-child(3)::before, .pattern-log td:nth-child(4)::before,
+  .pattern-log td:nth-child(5)::before { font-size: 10px; }
+  .pattern-log .filters button { font-size: 11px; }
+  .pattern-head { font-size: 11px; }
+  .pattern-head h2 { font-size: 15px; gap: 5px; }
+}
