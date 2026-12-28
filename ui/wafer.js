@@ -33,7 +33,7 @@ const waferPage = (() => {
     try {
       const [equipment, latest, thresholds, history, polish, alarms, quality] = await Promise.all([
         get(api + "equipment"), get(api + "latest"), get(api + "thresholds&equipment_id=INS-01"),
-        get(`${api}history&equipment_id=INS-01&limit=${WaferData.WINDOW}`),
+        get(`${api}history&equipment_id=INS-01&limit=${WaferData.TREND_WINDOW}`),
         // 웨이퍼마다 연마 신호가 3건이다. 진행 중인 작업까지 넉넉히 받는다.
         get(`${api}history&equipment_id=POL-01&limit=${WaferData.WINDOW * 3 + 10}`),
         get(api + "alarms&equipment_id=INS-01&limit=50"),
@@ -63,11 +63,11 @@ const waferPage = (() => {
   // 정상은 원, 주의는 삼각형, 위험은 마름모. 색을 구분하기 어려워도 모양으로 알 수 있다.
   function marker(x, y, level) {
     const [shape, fill] = {
-      1: [`M${x} ${y - 6}l6 10h-12Z`, "#f5a315"],
-      2: [`M${x} ${y - 7}l7 7-7 7-7-7Z`, "#e23d48"]
+      1: [`M${x} ${y - 6}l6 10h-12Z`, "#ffc17b"],
+      2: [`M${x} ${y - 7}l7 7-7 7-7-7Z`, "#ff839b"]
     }[level] ?? [];
-    return shape ? `<path d="${shape}" fill="${fill}" stroke="white" stroke-width="2"/>`
-      : `<circle cx="${x}" cy="${y}" r="4.5" fill="#2967ed" stroke="white" stroke-width="2"/>`;
+    return shape ? `<path d="${shape}" fill="${fill}" stroke="var(--panel)" stroke-width="1.5"/>`
+      : `<circle cx="${x}" cy="${y}" r="4.5" fill="var(--violet)" stroke="var(--panel)" stroke-width="1.5"/>`;
   }
 
   function draw(key) {
@@ -101,11 +101,11 @@ const waferPage = (() => {
     let svg = "";
     if (limit) {
       const top = y(limit.target + limit.normal), bottom = y(oneSided ? 0 : limit.target - limit.normal);
-      svg += `<rect x="${box.left}" y="${top}" width="${box.right - box.left}" height="${bottom - top}" fill="#e6f7f1"/>`;
+      svg += `<rect x="${box.left}" y="${top}" width="${box.right - box.left}" height="${bottom - top}" fill="var(--wafer-band)"/>`;
     }
     for (const tick of ticks) {
       const danger = limit && Math.abs(tick - limit.target) === limit.warning;
-      svg += `<line x1="${box.left}" x2="${box.right}" y1="${y(tick)}" y2="${y(tick)}" stroke="${danger ? "#e23d48" : "#e0e6ef"}" ${danger ? 'stroke-dasharray="5 4"' : ""}/>
+      svg += `<line x1="${box.left}" x2="${box.right}" y1="${y(tick)}" y2="${y(tick)}" stroke="${danger ? "#ed718c" : "#39384b"}" ${danger ? 'stroke-dasharray="5 4"' : ""}/>
         <text x="${box.left - 7}" y="${y(tick) + 4}" text-anchor="end">${Number(tick.toFixed(1))}</text>`;
     }
     const count = Math.min(items.length, width < 420 ? 3 : 5);
@@ -121,7 +121,7 @@ const waferPage = (() => {
       path += `${pen ? "L" : "M"}${x(i).toFixed(1)} ${y(item.value).toFixed(1)}`;
       pen = true;
     });
-    svg += `<path d="${path}" fill="none" stroke="#2967ed" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    svg += `<path d="${path}" fill="none" stroke="var(--violet)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
     items.forEach((item, i) => {
       if (Number.isFinite(item.value) && ([1, 2].includes(item.level) || i === items.length - 1)) {
         svg += marker(x(i), y(item.value), item.level);
@@ -282,6 +282,8 @@ const waferPage = (() => {
   const page = {
     title: "웨이퍼 제조",
     panel: "웨이퍼 검사 기록",
+    get trend() { return data?.trend; },
+    get thicknessTarget() { return data?.criteria.thickness_um?.target; },
     columns: [
       {key: "thickness_um", label: "기판 두께", unit: "µm", icon: "layers"},
       {key: "ttv_um", label: "두께 편차", unit: "µm", icon: "trend"},

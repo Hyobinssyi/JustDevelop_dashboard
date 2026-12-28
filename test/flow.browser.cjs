@@ -45,12 +45,15 @@ test("LOT 추적은 멈춘 공정과 근거를 보여 주고 실패하면 이전
   const mode = {};
   const p = await open(t, "#flow", mode);
   await p.waitForSelector(".flow-stop");
+  assert.equal(await p.getAttribute(".simulation", "data-state"), "online");
   assert.equal(await p.locator(".flow-lot").count(), 2); // 웨이퍼 기록이 없는 이전 산화 배치는 빠진다
   assert.match(await p.textContent(".flow-stop"), /식각 공정에서 중지[\s\S]+식각 깊이 271\.5 nm · 한계 300 nm ±20 nm \(v1\)/);
   assert.equal(await p.locator('[data-lot="BAD"] .flow-step.passed').count(), 3);
   assert.equal(await p.locator('[data-lot="BAD"] .flow-step.none').count(), 2);
   await p.click('[data-filter-lot="active"]');
   assert.deepEqual(await p.locator(".flow-lot b").allTextContents(), ["NEW"]);
+  assert.equal(await p.getAttribute('[data-lot="NEW"]', "aria-pressed"), "true");
+  assert.ok(await p.isHidden(".flow-stop"));
   await p.click('[data-filter-lot="stopped"]');
   assert.deepEqual(await p.locator(".flow-lot b").allTextContents(), ["BAD"]);
   await p.click('[data-step="etch"]');
@@ -61,6 +64,7 @@ test("LOT 추적은 멈춘 공정과 근거를 보여 주고 실패하면 이전
   mode.fail = true;
   await p.clock.fastForward(30010);
   await p.waitForSelector("[data-retry]");
+  assert.equal(await p.textContent("#source"), "이전 LOT 기록");
   assert.equal(await p.locator(".flow-lot").count(), 1);
   mode.fail = false;
   await p.click("[data-retry]");

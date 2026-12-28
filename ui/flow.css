@@ -1,52 +1,139 @@
-/* LOT 추적 화면 전용 (#22). 공통 색과 카드 모양은 style.css, ui/manage.css를 쓴다. */
-.flow-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 20px; align-items: start; }
-.flow-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
-.flow-tabs [aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: white; }
-.flow-list { display: grid; gap: 10px; max-height: 470px; overflow: auto; padding: 3px; }
-.flow-list .flow-lot { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; text-align: left; min-width: 0; }
-.flow-lot:hover { background: #f6f9fe; }
-.flow-lot[aria-pressed=true] { border-color: var(--blue); background: #f2f6ff; }
-.flow-lot-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; width: 100%; }
-.flow-track { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; }
-.flow-step { position: relative; display: grid; justify-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
-.flow-step + .flow-step::before { content: ""; position: absolute; top: 10px; right: calc(50% + 14px); left: calc(-50% + 14px); height: 2px; background: var(--line); }
-.flow-step i { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; font-style: normal; font-weight: 700; border: 2px solid #c5d0de; background: white; }
-.flow-step.none { color: var(--muted); }
-.flow-step.passed i { background: #006d5d; border-color: #006d5d; color: white; }
-.flow-step.stopped i { background: #b4232c; border-color: #b4232c; color: white; }
-.flow-step.stopped { color: #b4232c; font-weight: 700; }
-.flow-step.running i { border-color: var(--blue); color: var(--blue); }
-.flow-step.hold i { border-color: #8a4b00; color: #8a4b00; }
-.flow-stop { margin: 12px 0; padding: 12px 16px; border-radius: 10px; background: #fde7e9; color: #8d1720; }
-.flow-stop span { display: block; font-size: 14px; }
-.flow-scroll { overflow-x: auto; }
-#custom-view .flow-table { min-width: 560px; table-layout: auto; }
-#custom-view .flow-table :is(th, td) { width: auto; height: 46px; padding: 6px 10px; font-size: 14px; text-align: left; }
-.flow-none td { color: var(--muted); }
-.flow-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
-.flow-charts small { font-size: 13px; font-weight: 400; color: var(--muted); }
-.flow-plot { position: relative; margin-top: 8px; }
-.flow-plot svg { display: block; width: 100%; height: auto; }
-.flow-plot text { font-size: 12px; fill: var(--muted); }
-.flow-guide { stroke: #c5d0de; }
-.flow-guide.dash { stroke: #8a4b00; stroke-dasharray: 5 4; opacity: .6; }
-.flow-plot .mark { fill: var(--blue); stroke: white; stroke-width: 2; }
-.flow-plot .mark.warning { fill: #e0911d; }
+/* LOT 추적 (#22). 상태 배지는 공정 카드와 같은 색을 사용한다. */
+#custom-view p.manage-notice { color: #d2c3ff; margin-bottom: var(--gap); }
+#custom-view p.manage-notice[data-state=offline] { color: #ffd08a; }
+.flow-grid {
+  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--gap); margin-bottom: var(--gap);
+}
+.flow-grid .box:first-child, .flow-grid + .box { background: linear-gradient(130deg, #201d33, var(--panel) 48%); }
+.flow-grid [aria-live] h2 { flex-wrap: wrap; }
+.flow-grid .box:first-child, .flow-grid + .box {
+  display: flex; align-content: flex-start; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; column-gap: 12px;
+}
+.flow-list, .flow-charts { flex: 1 0 100%; min-width: 0; }
+.flow-tabs {
+  display: flex; flex-wrap: wrap; gap: 3px; width: fit-content; max-width: 100%;
+  padding: 3px; margin-bottom: 14px; border: 1px solid #ffffff0d; border-radius: 10px;
+  background: #10101b;
+}
+#custom-view .flow-tabs .btn {
+  min-width: 58px; height: 30px; padding: 0 12px; font-size: 13px;
+  background: transparent; color: var(--muted); border: 0; border-radius: 7px;
+}
+#custom-view .flow-tabs .btn:hover { color: var(--ink); background: #ffffff0b; }
+#custom-view .flow-tabs .btn[aria-pressed=true] { color: #d7c7ff; background: #382e57; }
+.flow-list {
+  display: grid; gap: 9px; max-height: 360px; overflow: auto; padding: 4px;
+  margin: -4px; scrollbar-color: #51496b transparent; scrollbar-width: thin;
+}
+.flow-list .flow-lot {
+  display: grid; grid-template-columns: minmax(0,1fr); justify-content: stretch; gap: 11px; min-width: 0;
+  padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px;
+  text-align: left; background: #11111c;
+}
+.flow-list .flow-lot:hover { background: #201e31; border-color: #5a5274; }
+.flow-list .flow-lot[aria-pressed=true] {
+  border-color: #b69bff80; background: linear-gradient(110deg, #b69bff27, #b69bff0c);
+}
+.flow-list .flow-lot:focus-visible { outline-width: 2px; outline-offset: 1px; }
+.flow-lot-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.flow-lot-head b { font-weight: 600; letter-spacing: .01em; }
+.flow-track {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%;
+}
+.flow-step {
+  position: relative; display: grid; justify-items: center; gap: 4px;
+  font-size: 12px; white-space: nowrap; color: var(--muted);
+}
+.flow-step + .flow-step::before {
+  content: ""; position: absolute; top: 11px; right: calc(50% + 14px); left: calc(-50% + 14px);
+  height: 1px; background: #423c57;
+}
+.flow-step.passed + .flow-step:not(.none)::before { background: #57debb70; }
+.flow-step i {
+  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  font-size: 12px; line-height: 1; font-style: normal; font-weight: 700;
+  border: 1px solid #473f5b; background: #171624;
+}
+.flow-step.passed { color: #d2d0e5; }
+.flow-step.passed i { border-color: #54dfbb48; background: #54dfbb1c; color: var(--teal); }
+.flow-step.stopped { color: var(--red); font-weight: 650; }
+.flow-step.stopped i { border-color: #ff879d6b; background: #ff879d29; }
+.flow-step.running { color: #c0a9ff; }
+.flow-step.running i { border-color: var(--violet); background: #b69bff17; box-shadow: 0 0 10px #a881ff38; }
+.flow-step.hold { color: var(--amber); }
+.flow-step.hold i { border-color: #ffca7d80; background: #ffca7d18; }
+.flow-stop {
+  margin: 14px 0; padding: 12px 16px; border: 1px solid #ff819535;
+  border-radius: 11px; background: #ff80980e; color: #e8c7d2; font-size: 13px;
+}
+.flow-stop b { display: block; margin-bottom: 3px; color: #ff9aac; font-size: 15px; }
+.flow-stop ul { margin: 5px 0 0; padding-left: 18px; }
+.flow-stop li::marker { color: var(--red); }
+.flow-scroll { overflow-x: auto; scrollbar-color: #51496b transparent; scrollbar-width: thin; }
+#custom-view .flow-table { min-width: 555px; table-layout: auto; border-collapse: separate; border-spacing: 0; }
+#custom-view .flow-table :is(th, td) {
+  width: auto; height: 46px; padding: 7px 9px; font-size: 13px;
+  border: none; text-align: left; background: none;
+}
+#custom-view .flow-table thead th { color: #bdb9d1; background: #ffffff06; height: 38px; }
+.flow-table thead th:first-child { border-radius: 8px 0 0 8px; }
+.flow-table thead th:last-child { border-radius: 0 8px 8px 0; }
+#custom-view .flow-table tbody tr + tr > * { border-top: 1px solid var(--line); }
+#custom-view .flow-table tbody th { color: var(--ink); font-weight: 600; }
+#custom-view .flow-table tbody tr:hover { background: #ffffff03; }
+.flow-table td:last-child { white-space: normal; }
+#custom-view .flow-table .flow-none > * { color: var(--muted); font-weight: 400; }
+.flow-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
+.flow-charts > div {
+  min-width: 0; padding: clamp(14px, 1.3vw, 22px); border: 1px solid #353248;
+  border-radius: 14px; background: linear-gradient(145deg, #1e1c2d, #131320);
+}
+.flow-charts small { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 5px; }
+#custom-view .flow-charts .ox-note { margin-top: 18px; }
+#custom-view .flow-charts + .ox-note { margin-top: 13px; line-height: 1.7; }
+.flow-plot { position: relative; margin-top: 12px; cursor: crosshair; }
+.flow-plot svg { width: 100%; height: auto; overflow: visible; }
+.flow-plot svg:focus-visible, .flow-scroll:focus-visible {
+  outline: 2px solid var(--violet); outline-offset: -2px; border-radius: 8px;
+}
+.flow-plot text { font: 12px "Segoe UI", "Noto Sans KR", sans-serif; fill: var(--muted); }
+.flow-guide { stroke: #514c64; stroke-width: 1; }
+.flow-guide.dash { stroke: #f6c079; stroke-dasharray: 5 5; opacity: .62; }
+.flow-plot .ox-line { stroke: var(--violet); stroke-width: 2.3; stroke-linecap: round; }
+.flow-plot .ox-line, .flow-plot .mark { vector-effect: non-scaling-stroke; }
+.flow-plot .mark { fill: var(--violet); stroke: #1d1b2a; stroke-width: 1.5; }
+.flow-charts > div + div .ox-line { stroke: #66d4df; }
+.flow-charts > div + div .mark { fill: #66d4df; }
+.flow-plot .mark.warning { fill: var(--amber); }
 .flow-plot .mark.danger { fill: var(--red); }
-.flow-tip { position: absolute; z-index: 2; padding: 6px 10px; border-radius: 8px; background: #101e34; color: white; font-size: 12px; pointer-events: none; }
-.flow-tip b { display: block; font-size: 14px; }
-@media (max-width: 1000px) {
-  .flow-grid, .flow-charts { grid-template-columns: minmax(0, 1fr); }
-  .flow-grid { gap: 0; }
-  .flow-list { max-height: 330px; }
+.flow-tip {
+  position: absolute; z-index: 2; pointer-events: none; max-width: 100%;
+  padding: 8px 12px; border: 1px solid #484160; border-radius: 9px; box-shadow: 0 8px 30px #08071166;
+  background: #1a1929f7; color: #c6c3df; font-size: 12px;
+}
+.flow-tip b { display: block; font-size: 14px; color: var(--ink); }
+@media (max-width: 1080px) {
+  .flow-grid { grid-template-columns: minmax(0, 1fr); }
+  .flow-list { max-height: 244px; }
+}
+@media (max-width: 800px) {
+  .flow-charts { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 720px) {
-  /* 좁은 화면에서는 설비와 시작 시각을 빼고 측정 결과를 줄바꿈한다. */
+  .flow-tabs { width: 100%; }
+  #custom-view .flow-tabs .btn { flex: 1; min-width: 0; padding: 0 6px; font-size: 12px; }
+  .flow-list .flow-lot { padding: 10px 8px; }
+  .flow-step { font-size: 11px; }
+  .flow-stop { padding: 11px; font-size: 12px; }
   #custom-view .flow-table { min-width: 0; white-space: normal; }
-  #custom-view .flow-table :is(th, td) { padding: 6px; }
+  #custom-view .flow-table :is(th, td) { padding: 6px; font-size: 12px; }
   #custom-view .flow-table :is(th, td):is(:nth-child(2), :nth-child(3)) { display: none; }
   .flow-table :is(th:first-child, td:nth-child(4)) { white-space: nowrap; }
-  .flow-plot text { font-size: 17px; }
+  .flow-charts small { display: block; margin: 3px 0 0; }
 }
-/* 메뉴가 여섯 개라 가장 좁은 화면에서는 글자를 줄인다. */
-@media (max-width: 365px) { nav a { font-size: 11.5px; padding: 0; letter-spacing: -.03em; } }
+@media (max-width: 530px) {
+  .flow-plot text { font-size: 19px; }
+  .flow-charts > div { padding: 11px; }
+}
