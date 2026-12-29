@@ -197,12 +197,13 @@ test("이온주입은 기록이 없으면 시연을 제공하고 항목 전환, 
   const bad = inspect("implant_depth_nm", 113, "nm", "danger");
   const run = {process:"implant", lot_id:"I", equipment_id:"IMP-01", started_at, status:"stopped", stopped_at:measured_at,
     inspection:bad, inspections:[bad, inspect("sheet_resistance_ohm_sq", 101, "Ω/sq", "normal")], reasons:[bad]};
-  let lots = [];
+  const old = {process:"oxidation", lot_id:"OLD", equipment_id:"FUR-01", started_at:"2026-01-01T00:00:00Z", status:"stopped", stopped_at:"2026-01-01T00:10:00Z"};
+  let lots = [old];
   await p.route("**/*", route => {
     const url = new URL(route.request().url());
     if (!url.pathname.startsWith("/api/")) return route.fulfill({path:path.join("dist", url.pathname)});
     const items = url.searchParams.get("view") === "history"
-      ? lots.map(row => ({...row, run_id:"9", stage:"implant", measured_at:started_at, implant_dose_e15_cm2:1, implant_energy_kev:33.9})) : lots;
+      ? lots.filter(row => row.process === "implant").map(row => ({...row, run_id:"9", stage:"implant", measured_at:started_at, implant_dose_e15_cm2:1, implant_energy_kev:33.9})) : lots;
     return route.fulfill({json:{source:"supabase", items}});
   });
   await p.goto("https://dashboard.test/index.html#implant");
@@ -224,9 +225,10 @@ test("이온주입은 기록이 없으면 시연을 제공하고 항목 전환, 
     assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth), String(width));
   }
   // 시연을 끝내면 고른 항목을 유지한 채 서버 기록으로 돌아간다.
-  lots = [run];
+  lots = [run, old];
   await p.click(".pattern-notice .deposition-demo");
   await p.waitForSelector(".simulation[data-state=online]");
+  assert.equal(await p.locator(".pattern-log tbody tr").count(), 1);
   assert.equal(await p.textContent(".pattern-picker strong"), "I");
   assert.match(await p.innerText(".process-verdict"), /주입 깊이 깊음[\s\S]*에너지가 높았는지/);
   assert.match(await p.innerText(".process-metrics"), /33\.90/);

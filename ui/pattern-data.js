@@ -90,8 +90,13 @@ const PatternData = (() => {
 
     // 앞 공정에서 중지된 LOT는 검사 대기와 별도로 제공하며, 통계·추이에서는 제외한다.
     const entered = new Set(jobs.map(row => row.lot_id));
+    // 이온주입은 나중에 추가한 공정이다. 첫 이온주입 LOT보다 먼저 시작한 LOT는 원래 대상이 아니므로 미투입으로 세지 않는다.
+    const begun = new Map();
+    for (const job of lots) begun.set(job.lot_id, Math.min(begun.get(job.lot_id) ?? Infinity, Date.parse(job.started_at)));
+    const since = key === "implant" ? Math.min(...jobs.map(job => begun.get(job.lot_id))) : -Infinity;
     for (const job of lots) {
-      if (job.status !== "stopped" || !spec.before.includes(job.process) || entered.has(job.lot_id)) continue;
+      if (job.status !== "stopped" || !spec.before.includes(job.process) || entered.has(job.lot_id) ||
+        begun.get(job.lot_id) < since) continue;
       rows.push({lot_id: job.lot_id, status: "missed", level: 3, values: [],
         at: job.stopped_at || job.last_at || job.started_at, previous: names[job.process]});
     }
