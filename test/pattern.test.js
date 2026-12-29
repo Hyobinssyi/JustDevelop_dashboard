@@ -91,3 +91,17 @@ test("기준 변경 시 저장된 판정을 그대로 쓰고 이전 결과와 �
   assert.match(verdict(specs.etch, row).title, /과다.*주의/);
   assert.deepEqual(row.values, []);
 });
+
+test("같은 LOT의 층별 신호와 다음 공정 투입 여부를 분리한다", () => {
+  const t2 = "2026-12-28T08:45:00Z";
+  const first = {...photo, layer_no:1, total_layers:3, status:"passed"};
+  const second = {...photo, layer_no:2, total_layers:3, started_at:t2, stopped_at:t2,
+    inspection:{...photo.inspection, measured_at:t2}};
+  const records = [
+    {...first, stage:"expose", run_id:"1", measured_at:started_at, exposure_mj_cm2:30},
+    {...second, stage:"expose", run_id:"2", measured_at:t2, exposure_mj_cm2:35}
+  ];
+  const next = {...etch, lot_id:photo.lot_id, layer_no:1, total_layers:3};
+  const rows = rowsFor("photo", [first, second, next], records);
+  assert.deepEqual(rows.map(row => [row.layer_no, row.values, row.next]), [[2, [35], false], [1, [30], true]]);
+});

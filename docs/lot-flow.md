@@ -88,3 +88,13 @@ npm install --no-save --package-lock=false @electric-sql/pglite@0.6.4 playwright
 node --test test/lot-flow.pglite.cjs
 npm run build && node --test test/flow.browser.cjs
 ```
+
+## 금속 배선과 층별 반복 (#37, #39)
+
+새 마이그레이션 이후의 다음 30분 구간부터 투입된 LOT가 배선층을 3회 만든다. 웨이퍼 제조와 산화는 한 번씩 한다. 산화를 통과하면 각 층에서 **포토 → 식각 → 배리어 막 증착 → 구리 채우기 → CMP → 금속 배선 검사**를 순서대로 진행한다. 배선 공정의 순서는 구리 다마신 공정의 개념을 참고한 시연용 경로다. [Copper Damascene Electrodeposition](https://engineering.case.edu/sites/default/files/akolkar_reference_module_interfacechemelectrochem_2018.pdf)
+
+- 같은 LOT 및 웨이퍼 ID로 이어 가고 공정 작업에 `layer_no`와 `total_layers`를 저장한다. 기존 LOT의 층 번호는 비어 있으며 기존 CMP 경로로 완료한다.
+- 반복 경로의 배리어 막 두께 목표는 시연용 3 nm다. `CU-01`의 채움 전류는 참고값이다. `MET-01`은 배선 저항(Ω), 끊김(Open)·붙음(Short) 건수를 검사한다. 시연 기준은 저항 10 Ω에서 정상 ±2 Ω, 주의 ±4 Ω, 끊김·붙음 각각 0건이다. 위험이면 이후 층에 투입하지 않는다.
+- `#metal`에서 LOT 및 층별 검사값과 추이를 확인한다. 끊김이 발생하면 같은 층의 CMP → 구리 채우기 → 배리어 막 증착 → 식각 → 포토 기록을 점검 후보로 보여 준다.
+- 공정별 LOT 통과율에는 각 LOT의 최종 층 통과 또는 중지 판정 한 건만 포함한다. 앞 층을 통과하고 다음 층으로 진행 중인 LOT는 그 공정의 집계에서 대기 상태다.
+- 팀 확인이 끝난 뒤에만 [금속 배선 마이그레이션](../supabase/migrations/20261229090252_metal_layer_flow.sql)을 기존 마이그레이션 다음에 적용한다. 기존 30초 LOT 예약 작업을 사용하며 다시 적용해도 층별 LOT 시작 기준이 바뀌지 않는다.

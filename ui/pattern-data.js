@@ -29,6 +29,8 @@ const PatternData = (() => {
   const number = value => finite(value) ? value.toFixed(1) : "—";
   const signed = value => (value > 0 ? "+" : "") + number(value);
 
+  const jobKey = row => row.layer_no ? `${row.lot_id}:${row.layer_no}` : row.lot_id;
+  const layerName = row => row.layer_no ? `${row.layer_no}층 / 전체 ${row.total_layers}층` : "";
   function rowsFor(key, lots, history) {
     const spec = specs[key];
     const signals = new Map();
@@ -39,7 +41,7 @@ const PatternData = (() => {
     }
 
     const jobs = lots.filter(row => row.process === key);
-    const downstream = new Set(lots.filter(row => row.process === spec.next).map(row => row.lot_id));
+    const downstream = new Set(lots.filter(row => row.process === spec.next).map(jobKey));
     const rows = jobs.map(job => {
       const metric = job.inspection?.metric;
       const inspection = metric === spec.metric || (key === "deposition" && metric === "barrier_thickness_nm")
@@ -59,7 +61,7 @@ const PatternData = (() => {
       return {
         ...job, inspection, values, target, value, level: level < 0 ? 3 : level,
         delta: finite(value) && finite(target) ? value - target : null,
-        next: downstream.has(job.lot_id), at: inspection?.measured_at || job.last_at || job.started_at
+        next: downstream.has(jobKey(job)), at: inspection?.measured_at || job.last_at || job.started_at
       };
     });
 
@@ -106,7 +108,7 @@ const PatternData = (() => {
     return {title, note, rule: `${measurement} 기준 v${version} · ${row.target} ± ${warning} nm 이탈 시 위험`};
   }
 
-  return {specs, rowsFor, levels, number, signed, verdict};
+  return {specs, rowsFor, levels, number, signed, verdict, jobKey, layerName};
 })();
 
 if (typeof module !== "undefined") module.exports = PatternData;
