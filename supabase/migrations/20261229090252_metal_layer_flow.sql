@@ -129,23 +129,16 @@ BEGIN
       ORDER BY r.started_at LIMIT 1;
 
       IF NOT FOUND THEN
-        SELECT r.run_id AS source_run, w.lot_id, route.layer_no, route.total_layers
+        SELECT r.run_id AS source_run, w.lot_id,
+          CASE WHEN step.process = 'photo' AND origin.started_at >= first_layered_lot THEN coalesce(r.layer_no + 1, 1)
+               ELSE r.layer_no END AS layer_no,
+          CASE WHEN step.process = 'photo' AND origin.started_at >= first_layered_lot THEN coalesce(r.total_layers, 3)
+               ELSE r.total_layers END AS total_layers
         INTO job
         FROM bandoche.process_runs r
         JOIN bandoche.equipment e USING (equipment_id)
-        CROSS JOIN LATERAL (
-          SELECT coalesce(r.lot_id, (SELECT min(x.lot_id) FROM bandoche.run_wafers x WHERE x.run_id = r.run_id)) AS lot_id
-        ) w
-        CROSS JOIN LATERAL (
-          SELECT CASE WHEN step.process = 'photo' AND e.process = 'oxidation'
-            THEN (SELECT min(src.started_at) FROM bandoche.process_runs src WHERE src.lot_id = w.lot_id) >= first_layered_lot
-            ELSE false END AS enter_layered_route
-        ) cohort
-        CROSS JOIN LATERAL (
-          SELECT CASE WHEN cohort.enter_layered_route THEN 1
-                      WHEN step.process = 'photo' THEN r.layer_no + 1 ELSE r.layer_no END AS layer_no,
-                 CASE WHEN cohort.enter_layered_route THEN 3 ELSE r.total_layers END AS total_layers
-        ) route
+        CROSS JOIN LATERAL (SELECT min(x.lot_id) AS lot_id FROM bandoche.run_wafers x WHERE x.run_id = r.run_id) w
+        CROSS JOIN LATERAL (SELECT min(src.started_at) AS started_at FROM bandoche.process_runs src WHERE src.lot_id = w.lot_id) origin
         WHERE r.ended_at < ts AND r.started_at >= ts - interval '6 hours' AND w.lot_id ~ '^WF6-\d{12}$'
           AND CASE step.process
             WHEN 'photo' THEN e.process = 'oxidation' OR
@@ -165,7 +158,9 @@ BEGIN
           )
           AND NOT EXISTS (
             SELECT 1 FROM bandoche.process_runs d WHERE d.equipment_id = step.machine AND d.lot_id = w.lot_id
-              AND d.layer_no IS NOT DISTINCT FROM route.layer_no
+              AND d.layer_no IS NOT DISTINCT FROM
+                (CASE WHEN step.process = 'photo' AND origin.started_at >= first_layered_lot THEN coalesce(r.layer_no + 1, 1)
+                      ELSE r.layer_no END)
           )
         ORDER BY r.ended_at, w.lot_id LIMIT 1;
         CONTINUE WHEN NOT FOUND;
