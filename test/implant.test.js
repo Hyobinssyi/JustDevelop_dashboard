@@ -66,3 +66,16 @@ test("LOT 추적은 이온주입을 시작한 뒤의 LOT에만 단계를 넣는�
 test("이온주입을 조회할 수 있다", () => {
   assert.equal(parseQuery({view: "history", process: "implant"}).process, "implant");
 });
+
+test("이온주입을 시작하기 전에 중지된 LOT는 미투입으로 세지 않는다", () => {
+  const job = (lot_id, process, started_at, status = "passed") => ({lot_id, process, status, started_at, last_at: started_at});
+  const at = time => `2026-12-29T${time}:00Z`;
+  // 첫 이온주입 LOT(NEW)가 웨이퍼를 시작할 때 OLD는 산화를 시작했다.
+  const old = [job("OLD", "wafer", at("01:00")), job("OLD", "oxidation", at("01:30"), "stopped")];
+  assert.deepEqual(rowsFor("implant", old, []), []);
+  const rows = rowsFor("implant", [...old, job("NEW", "wafer", at("01:30")), job("NEW", "oxidation", at("02:00")),
+    job("NEW", "implant", at("02:10")), job("LATE", "wafer", at("02:00"), "stopped")], []);
+  assert.deepEqual(rows.map(row => [row.lot_id, row.status]), [["NEW", "passed"], ["LATE", "missed"]]);
+  // 다른 공정의 미투입 계산은 그대로다.
+  assert.equal(rowsFor("photo", old, [])[0].status, "missed");
+});
