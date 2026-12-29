@@ -2,7 +2,7 @@
 
 // 포토·식각의 LOT 판정과 장비 조건을 같은 화면에서 조회한다.
 const patternPage = (() => {
-  const {specs, rowsFor, levels, number, signed, verdict} = PatternData;
+  const {specs, rowsFor, levels, number, signed, verdict, jobKey, layerName} = PatternData;
   const filters = {all: "전체", normal: "정상", warning: "주의", danger: "위험", pending: "대기", missed: "미투입"};
   const states = {passed: "통과", stopped: "중지", hold: "판정 대기", running: "진행 중", missed: "미투입"};
   let root, controls, key, spec, request;
@@ -65,7 +65,7 @@ const patternPage = (() => {
   }
 
   function choose(row) {
-    selected = row.lot_id;
+    selected = jobKey(row);
     if (missed(row)) filter = "missed";
     else if (filter !== "all" && filter !== levels[row.level]) filter = "all";
     render();
@@ -78,9 +78,9 @@ const patternPage = (() => {
       onChange(value) { device = value; selected = null; filter = "all"; render(); }
     });
     ProcessUI.select(controls, {
-      label: "LOT 선택", icon: "grid", value: row.lot_id,
-      options: lots.map(item => ({value: item.lot_id, label: item.lot_id + " · " + states[item.status]})),
-      onChange(value) { choose(lots.find(item => item.lot_id === value)); }
+      label: "LOT 선택", icon: "grid", value: jobKey(row),
+      options: lots.map(item => ({value: jobKey(item), label: [item.lot_id, layerName(item), states[item.status]].filter(Boolean).join(" · ")})),
+      onChange(value) { choose(lots.find(item => jobKey(item) === value)); }
     });
   }
 
@@ -101,7 +101,7 @@ const patternPage = (() => {
       <div class="pattern-section">${cutaway(key === "etch", row)}</div>
       <div class="pattern-picker">
         <button class="pattern-prev" aria-label="이전 LOT" ${i === siblings.length - 1 ? "disabled" : ""}>${icon("next", 16)}</button>
-        <span>LOT <strong>${ProcessUI.esc(row.lot_id)}</strong></span>
+        <span>LOT <strong>${ProcessUI.esc(row.lot_id)}</strong>${layerName(row) ? " · " + layerName(row) : ""}</span>
         <button class="pattern-next" aria-label="다음 LOT" ${i === 0 ? "disabled" : ""}>${icon("next", 16)}</button>
       </div>${ProcessUI.steps(spec.steps)}`;
     get(".pattern-prev").onclick = () => choose(siblings[i + 1]);
@@ -110,7 +110,7 @@ const patternPage = (() => {
 
   function metrics(entered, row) {
     const recent = entered.slice(0, 20);
-    const count = list => list.filter(item => item.status === "stopped").length;
+    const count = list => new Set(list.filter(item => item.status === "stopped").map(item => item.lot_id)).size;
     const trend = missed(row) ? [] : entered.slice(entered.indexOf(row), entered.indexOf(row) + 20).reverse();
     const result = verdict(spec, row);
     if (row.stopped_at && !missed(row)) {
@@ -123,14 +123,14 @@ const patternPage = (() => {
       {label: (key === "etch" ? "깊이" : "선폭") + " 목표 대비", unit: "nm", value: signed(row.delta),
         hint: "목표 " + number(row.target) + " nm", icon: "gauge", color: spec.color,
         values: trend.map(item => item.delta)},
-      {label: `최근 ${recent.length} LOT 중지`, unit: "건", value: String(count(recent)),
+      {label: `최근 검사 기록의 LOT 중지`, unit: "건", value: String(count(recent)),
         hint: spec.measurement + " 위험 판정", icon: "bell", color: "#ed95da",
         values: recent.map((_, i) => count(entered.slice(i, i + 20))).reverse()}
     ], {...result, level: row.level, link: "LOT 추적", onClick: () => flowPage.openLot(row.lot_id, key)});
   }
 
   function log(shown, row) {
-    const cols = ["검사 시각", "LOT ID", `${spec.signal} (${spec.unit})`, `${spec.measurement} (nm)`,
+    const cols = ["검사 시각", "LOT ID · 배선 층", `${spec.signal} (${spec.unit})`, `${spec.measurement} (nm)`,
       "목표 대비 (nm)", "판정", "LOT 상태"];
     const esc = ProcessUI.esc;
     const panel = get(".pattern-log");
@@ -142,9 +142,9 @@ const patternPage = (() => {
       <button class="btn pattern-csv" ${shown.length ? "" : "disabled"}>${icon("download", 16)}CSV 저장</button></div>
       <div class="table-scroll"><table aria-label="${spec.name} 검사 기록">
         <thead><tr>${cols.map(name => `<th>${name}</th>`).join("")}<th aria-label="선택"></th></tr></thead>
-        <tbody>${shown.map(item => `<tr data-pattern-lot="${esc(item.lot_id)}" aria-selected="${row === item}">
+        <tbody>${shown.map(item => `<tr data-pattern-lot="${esc(jobKey(item))}" aria-selected="${row === item}">
           <td title="${item.inspection?.measured_at ? ProcessUI.stamp(item.at) : ""}">${item.inspection?.measured_at ? ProcessUI.clock(item.at) : "—"}</td>
-          <td><button aria-label="${esc(item.lot_id)} 선택">${esc(item.lot_id)}</button></td>
+          <td><button aria-label="${esc(item.lot_id)} ${layerName(item)} 선택">${esc(item.lot_id)}${layerName(item) ? " · " + layerName(item) : ""}</button></td>
           <td data-field="${cols[2]}">${number(item.values.at(-1))}</td>
           <td data-field="${cols[3]}" class="${levelClass(item.level)}">${number(item.value)}</td>
           <td data-field="${cols[4]}">${signed(item.delta)}</td><td>${missed(item) ? "—" : badge(item.level)}</td>
@@ -156,17 +156,17 @@ const patternPage = (() => {
       const lot = event.target.closest("[data-pattern-lot]");
       const state = event.target.closest("[data-state]")?.dataset.state;
       if (lot) {
-        choose(shown.find(item => item.lot_id === lot.dataset.patternLot));
+        choose(shown.find(item => jobKey(item) === lot.dataset.patternLot));
         const chart = get(".analysis-grid");
         if (chart.getBoundingClientRect().bottom < 100) chart.scrollIntoView({block: "start"});
       } else if (state) {
         filter = state;
-        selected = state === "all" ? null : row.lot_id;
+        selected = state === "all" ? null : jobKey(row);
         render();
       }
     };
     panel.querySelector(".pattern-csv").onclick = () => ProcessUI.csv(`FabScope_가상_${spec.name}_${device || "미투입"}.csv`, [
-      cols, ...shown.map(item => [item.inspection?.measured_at ? ProcessUI.stamp(item.at) : "", item.lot_id,
+      cols, ...shown.map(item => [item.inspection?.measured_at ? ProcessUI.stamp(item.at) : "", [item.lot_id, layerName(item)].filter(Boolean).join(" · "),
         item.values.at(-1), item.value, item.delta == null ? "" : number(item.delta), missed(item) ? "" : names[item.level], states[item.status]])
     ]);
   }
@@ -196,8 +196,8 @@ const patternPage = (() => {
       : entered.filter(item => filter === "all" || levels[item.level] === filter);
     // 결과가 없는 필터에서는 보고 있던 LOT의 분석을 유지하고 표에 안내를 표시한다.
     const choices = matching.length ? matching : lots;
-    const row = choices.find(item => item.lot_id === selected) || matching[0] || entered[0] || lots[0];
-    if (selected && selected !== row.lot_id) selected = null;
+    const row = choices.find(item => jobKey(item) === selected) || matching[0] || entered[0] || lots[0];
+    if (selected && selected !== jobKey(row)) selected = null;
     selectors(devices, lots, row);
     analysis(entered, row, matching.length ? matching : missed(row) ? lots.filter(missed) : entered);
     metrics(entered, row);

@@ -33,7 +33,8 @@ async function open(t, hash, mode) {
     if (!url.pathname.startsWith("/api/")) return route.fulfill({path: path.join("dist", url.pathname)});
     if (mode.fail || url.pathname !== "/api/processes") return route.fulfill({status: 503, json: {error: "database_unavailable"}});
     const view = url.searchParams.get("view"), process = url.searchParams.get("process");
-    const items = view === "lots" ? lots.filter(item => !process || item.process === process)
+    const items = view === "lots" ? (mode.lots ?? lots).filter(item => !process || item.process === process)
+      : url.searchParams.has("lot_id") ? mode.evidence
       : [0, 30].map(s => ({run_id: "1", lot_id: "BAD", stage: "expose", elapsed_s: 30 - s, exposure_mj_cm2: 30 + s / 100}));
     return route.fulfill({json: {source: "supabase", items}});
   });
@@ -93,4 +94,30 @@ test("파일로 열면 LOT 추적은 안내만 표시한다", async t => {
   const p = await browser.newPage();
   await p.goto(pathToFileURL(path.resolve("dist/index.html")).href + "#flow");
   assert.match(await p.textContent("#custom-view"), /배포된 주소에서/);
+});
+
+test("금속 배선 화면은 층별 공정과 끊김의 같은 층 측정값을 보여 준다", async t => {
+  const openAlarm = {...reason, metric:"open_count", value:1, target:null, unit:"건", limit_unit:"건", warning_limit:0.5};
+  const layered = [
+    row("metal", "BAD", 33, "stopped", {layer_no:2, total_layers:3, inspection:openAlarm, inspections:[openAlarm], reasons:[openAlarm], stopped_at:openAlarm.measured_at}),
+    row("cmp", "BAD", 30, "passed", {layer_no:2, total_layers:3}),
+    row("etch", "BAD", 27, "passed", {layer_no:2, total_layers:3}),
+    row("photo", "BAD", 25, "passed", {layer_no:2, total_layers:3}),
+    row("metal", "BAD", 20, "passed", {layer_no:1, total_layers:3}),
+    row("photo", "BAD", 10, "passed", {layer_no:1, total_layers:3}),
+    row("oxidation", "BAD", 5, "passed"),
+    row("wafer", "BAD", 0, "passed")
+  ];
+  const evidence = [
+    {lot_id:"BAD", equipment_id:"CU-01", run_id:"R2", layer_no:2, copper_current_a:8},
+    {lot_id:"BAD", equipment_id:"CU-01", run_id:"R1", layer_no:1, copper_current_a:100}
+  ];
+  const p = await open(t, "#metal", {lots: layered, evidence});
+  await p.waitForSelector(".flow-stop ol");
+  assert.match(await p.textContent(".flow-lot"), /2층 \/ 전체 3층/);
+  assert.match(await p.textContent(".flow-stop"), /2층 · 금속 배선 공정에서 중지/);
+  assert.match(await p.textContent(".flow-stop ol"), /CMP · 데이터 없음[\s\S]*구리 채우기 · 채움 전류 8\.0–8\.0 A/);
+  assert.doesNotMatch(await p.textContent(".flow-stop ol"), /100/);
+  const table = await p.textContent(".flow-table");
+  assert.match(table, /1층 · 포토[\s\S]+2층 · 포토[\s\S]+3층 · 포토[\s\S]*투입 전/);
 });

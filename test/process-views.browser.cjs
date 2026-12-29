@@ -35,7 +35,7 @@ test("과거 검사 선택과 새로고침 후에도 웨이퍼 맵과 표의 선
   assert.equal(await p.textContent(".wm-id"), latest);
   await p.click('[data-pref="normal"]');
   assert.equal(await p.getAttribute('[data-pref="normal"]', "aria-pressed"), "false");
-  assert.equal(await p.locator(".process-tabs a").count(), 4);
+  assert.equal(await p.locator(".process-tabs a").count(), 5);
   await p.click('.process-tabs [href="#oxidation"]');
   await p.waitForSelector(".ox-map");
   await p.goBack();

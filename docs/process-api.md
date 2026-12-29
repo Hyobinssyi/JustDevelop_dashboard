@@ -25,7 +25,7 @@ if (!response.ok) throw new Error(data.error);
 const chartRows = data.items.toReversed();
 ```
 
-- `process`는 wafer, oxidation, photo, etch, deposition, cmp 중 하나다. 공정 목록 이외의 조회에는 `equipment_id`를 함께 쓸 수 있다.
+- `process`는 wafer, oxidation, photo, etch, deposition, cmp, metal 중 하나다. 공정 목록 이외의 조회에는 `equipment_id`를 함께 쓸 수 있다.
 - history와 alarms는 시작 포함, 종료 제외로 조회한다. 날짜와 시각에 시간대(Z 또는 +09:00 등)를 붙인다. 응답 시각은 UTC 기준이다. limit 기본값은 100이며 1~500이다.
 - 조회 성공 시 HTTP 200이다. `items: []`는 신규 설비이거나 해당 조건의 기록이 없다는 뜻이다. 화면에 ‘측정 대기’로 표시한다. `null`인 항목은 0으로 변환하지 않는다.
 - 단위는 측정 항목명과 기준표를 따른다. 알람의 `acknowledged_at`은 확인 시각이고 `cleared_at`은 해제 시각이다. 값이 없는 해제 시각은 진행 중임을 나타낸다.
@@ -36,6 +36,12 @@ const chartRows = data.items.toReversed();
 `view=overview`는 추가 인자를 받지 않는다. `items[0]`에 DB가 정한 집계 기준 시각 `as_of`, 시작 시각 `from_at`, 판정 완료 LOT 배열 `lots`, 해당 기간과 겹치는 `alarms`를 반환한다. 발생 후 해제되지 않은 알람은 집계 기간 전에 시작됐어도 포함된다.
 
 `lots`에는 `(from_at, as_of]`에 판정한 공정별 LOT의 `process`, `lot_id`, `status`, `decided_at`, `inspection`이 담긴다. `inspection`의 검사값과 측정 시각은 LOT 상세와 동일하다. LOT 통과율은 `passed / (passed + stopped)`로 표시한다.
+
+## 배선 층과 LOT별 측정값
+
+`view=lots`는 반복 공정을 `layer_no`와 `total_layers`로 구분하며, 기존 LOT의 두 필드는 `null`이다. 구리 채움 작업은 `metal_fill`, 배선 검사는 `metal`로 구분한다. 배선 검사는 `inspections`에 저항, 끊김, 붙음을 각각 반환한다. `reasons`에는 위험 판정이 담긴다.
+
+`view=history&lot_id=...`는 같은 LOT의 측정 결과만 반환한다. 같은 층의 원인 점검 기록은 `layer_no`를 기준으로 조회한다.
 
 ## 응답 예시
 

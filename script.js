@@ -45,13 +45,13 @@ const processes = [
   {key:"deposition", name:"증착", english:"Deposition", inspection:"막 두께"},
   {key:"cmp", name:"CMP", english:"CMP", inspection:"남은 막 두께"}
 ];
-const processNames = {wafer:"웨이퍼 제조", oxidation:"산화",
+const processNames = {wafer:"웨이퍼 제조", oxidation:"산화", metal:"금속 배선",
   ...Object.fromEntries(processes.map(({key, name}) => [key, name]))};
 const alarmNames = {
   thickness_um:"기판 두께", ttv_um:"두께 편차", furnace_temp_c:"확산로 온도",
   oxide_thickness_nm:"산화막 두께", nonuniformity_pct:"비균일도",
   cd_nm:"선폭", etch_depth_nm:"식각 깊이", film_thickness_nm:"막 두께",
-  remaining_thickness_nm:"남은 막 두께"
+  remaining_thickness_nm:"남은 막 두께", barrier_thickness_nm:"배리어 막 두께", wiring_resistance_ohm:"배선 저항", open_count:"끊김", short_count:"붙음"
 };
 const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
 const assessmentLevels = new Map([["normal", 0], ["warning", 1], ["danger", 2]]);
@@ -75,7 +75,7 @@ const overviewColumns = [
 const pages = new Map([["#wafer", waferPage], ["#oxidation", oxidationPage]]);
 // 측정값 표 대신 화면 전체를 직접 그리는 메뉴.
 const customPages = new Map([
-  ["#manage", managePage], ["#flow", flowPage], ["#photo", patternPage], ["#etch", patternPage]
+  ["#manage", managePage], ["#metal", flowPage], ["#flow", flowPage], ["#photo", patternPage], ["#etch", patternPage]
 ]);
 let page;
 let custom;
@@ -163,7 +163,7 @@ function applyOverview(data) {
     const inspection = inspected?.inspection;
     const passed = decided.filter(lot => lot.status === "passed").length;
     return {
-      id:index + 1, process, passed, decided:decided.length, inspection, lot:inspected?.lot_id,
+      id:index + 1, process, passed, decided:decided.length, inspection, lot:inspected?.lot_id, layer:inspected?.layer_no,
       passRate:decided.length ? passed / decided.length * 100 : null,
       level:assessmentLevels.get(inspection?.level) ?? 3,
       alarms:alarmEvents.filter(alarm => alarm.process === process.key && (!alarm.end || alarm.end > until)).length
@@ -269,6 +269,7 @@ function renderProcessCards() {
 
 async function refresh() {
   if (custom === patternPage) return patternPage.refresh();
+  if (custom === flowPage) return flowPage.refresh();
   if (custom) return;
   renderProcessCards();
   if (live()) {
@@ -415,12 +416,12 @@ function formatInspection(line) {
 function lineRow(line) {
   const {id, process, level, alarms, inspection, passRate, passed, decided} = line;
   const measurement = inspection
-    ? `<span class="process">${escapeHTML(line.lot)} · ${eventTime(new Date(inspection.measured_at))}</span>` : "";
+    ? `<span class="process">${escapeHTML(line.lot)}${line.layer ? " · " + line.layer + "층" : ""} · ${eventTime(new Date(inspection.measured_at))}</span>` : "";
   return `<tr class="line-row" data-id="${id}">
     <td><button class="line-id" data-process="${process.name}" aria-label="${lineName(id)} ${process.name} 상세 보기" aria-haspopup="dialog"><i>${icon("chip", 22)}</i>${lineName(id)}</button></td>
     <td>${process.name}<span class="process">${process.english}</span></td>
     <td>${decided ? `<span class="inline reading">${decimal(passRate, 1)}%<span class="progress"><b style="width:${passRate}%"></b></span></span><span class="process">${passed}/${decided} LOT</span>` : "판정 대기"}</td>
-    <td><span class="inline reading ${levelClass(level)}">${process.inspection} · ${formatInspection(line)}</span>${measurement}</td>
+    <td><span class="inline reading ${levelClass(level)}">${alarmNames[inspection?.metric] || process.inspection} · ${formatInspection(line)}</span>${measurement}</td>
     <td><span class="inline alarm-total"><i>${icon("bell")}</i>${alarms}건</span></td>
     <td>${badge(level)}</td>
   </tr>`;
@@ -520,7 +521,7 @@ function switchView() {
   if ($("dialog").open) $("dialog").close();
   const route = page || custom || historyView ? hash : "#overview";
   const pattern = custom === patternPage;
-  const monitoring = Boolean(page || pattern);
+  const monitoring = Boolean(page || pattern || route === "#metal");
   if ($("main").dataset.view !== route.slice(1)) window.scrollTo(0, 0);
   $("main").dataset.view = route.slice(1);
   $("main").classList.toggle("monitoring", monitoring);
@@ -531,7 +532,7 @@ function switchView() {
     else link.removeAttribute("aria-current");
   });
   const title = pattern ? (hash === "#photo" ? "포토" : "식각") :
-    (page || custom)?.title || (historyView ? "알람 이력" : "종합 현황");
+    route === "#metal" ? "금속 배선" : (page || custom)?.title || (historyView ? "알람 이력" : "종합 현황");
   document.title = `${title} · FabScope`;
   $("h1").textContent = title;
   $("#criteria").hidden = Boolean(page && !page.criteria);
@@ -555,6 +556,7 @@ function switchView() {
   const needsRefresh = !custom && (live() || (!page && hosted && (!lastRequest || due(lastRequest))));
   if (!needsRefresh) renderProcessCards();
   if (custom) {
+    $("#refresh").disabled = false;
     $("#current-status").textContent = "";
     custom.open($("#custom-view"));
     return;
@@ -588,9 +590,9 @@ $("tbody").onclick = e => {
   const inspection = line.inspection;
   showDetail(`${lineName(line.id)} · ${line.process.name}`, `
     <div class="detail-row">최근 검사 상태${badge(line.level)}</div>
-    <div class="detail-row">${line.process.inspection}<strong>${formatInspection(line)}</strong></div>
+    <div class="detail-row">${alarmNames[inspection?.metric] || line.process.inspection}<strong>${formatInspection(line)}</strong></div>
     <div class="detail-row">활성 알람<strong>${line.alarms}건</strong></div>
-    ${inspection ? `<p class="detail-note">${escapeHTML(line.lot)} · ${eventTime(new Date(inspection.measured_at))}</p>
+    ${inspection ? `<p class="detail-note">${escapeHTML(line.lot)}${line.layer ? " · " + line.layer + "층" : ""} · ${eventTime(new Date(inspection.measured_at))}</p>
       <a href="#flow">LOT 추적 보기</a>` : ""}`);
 };
 $(".filters").onclick = e => {
@@ -628,7 +630,7 @@ $("#download").onclick = () => {
   } else {
     data = [["갱신 시각", "생산 라인", "공정", "LOT 통과율(%)", "통과 LOT", "판정 완료 LOT", "검사 항목", "검사값", "단위", "측정 시각", "LOT", "알람(건)", "상태"], ...rows.map(line =>
       [date(latest().at) + " " + time(latest().at), lineName(line.id), line.process.name, line.passRate?.toFixed(1),
-        line.passed, line.decided, line.process.inspection, line.inspection?.value, line.inspection?.unit,
+        line.passed, line.decided, alarmNames[line.inspection?.metric] || line.process.inspection, line.inspection?.value, line.inspection?.unit,
         line.inspection?.measured_at, line.lot, line.alarms, names[line.level]])];
   }
   const csvCell = value => `"${String(value ?? "").replaceAll('"', '""')}"`;

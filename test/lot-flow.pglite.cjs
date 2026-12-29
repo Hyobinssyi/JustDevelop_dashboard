@@ -135,6 +135,43 @@ test("정상 LOT은 같은 ID로 여섯 공정을 통과하고 불량 LOT은 지
   assert.ok(history.some(row => row.exposure_mj_cm2 > 33) && history.some(row => row.cd_nm > 80));
   await assert.rejects(tick("lot_flow", 1441), {code: "42501"});
   await db.exec("RESET ROLE");
+  const layeredMigration = migration("20261229090252_metal_layer_flow");
+  await db.exec(layeredMigration);
+  await db.query("UPDATE bandoche.metal_flow_config SET first_lot_at = $1", [at(1440)]);
+  await db.exec(layeredMigration);
+  assert.equal(await snapshot(), before, "기존 검사와 판정 보존");
+
+  for (const end of [1725, 2010, 2295, 2580, 2865, 2879.5]) {
+    await tick("wafer_samples", end); await tick("oxidation_samples", end); await tick("lot_flow", end);
+  }
+  const metal = await read({view:"lots", process:"metal", equipment_id:"MET-01", limit:"500"});
+  const finished = metal.find(row => row.layer_no === 3 && row.status === "passed");
+  const blocked = metal.find(row => row.layer_no === 2 && row.reasons?.some(reason => reason.metric === "open_count"));
+  assert.ok(finished, "3층 금속 배선 검사까지 통과");
+  assert.ok(blocked, "2층 끊김 재현");
+  const steps = ["photo", "etch", "deposition", "metal_fill", "cmp", "metal"];
+  const records = await read({view:"lots", lot_id:finished.lot_id});
+  for (const layer of [1, 2, 3]) {
+    const rows = records.filter(row => row.layer_no === layer).sort((a,b) => a.started_at - b.started_at);
+    assert.deepEqual(rows.map(row => row.process), steps);
+    assert.ok(rows.every(row => row.total_layers === 3 && row.status === "passed"));
+  }
+  const stopped = await read({view:"lots", lot_id:blocked.lot_id});
+  assert.ok(stopped.every(row => row.layer_no !== 3 && (!row.layer_no || row.started_at <= blocked.started_at)));
+  const evidence = await read({view:"history", lot_id:blocked.lot_id, limit:"500"});
+  assert.ok(evidence.every(row => row.lot_id === blocked.lot_id));
+  assert.deepEqual([...new Set(evidence.filter(row => row.process === "photo").map(row => row.layer_no))].sort(), [1, 2]);
+  assert.ok(evidence.some(row => row.layer_no === 2 && row.copper_current_a < 10));
+  const [layeredOverview] = await readOverview(db, at(2880));
+  const decisions = layeredOverview.lots.map(row => `${row.lot_id}:${row.process}`);
+  assert.equal(decisions.length, new Set(decisions).size);
+  assert.ok(layeredOverview.lots.some(row => row.lot_id === finished.lot_id && row.process === "metal" && row.layer_no === 3));
+  assert.ok(!layeredOverview.lots.some(row => row.lot_id === blocked.lot_id && row.process === "photo"));
+
+  const [runCount] = (await db.query("SELECT count(*)::int AS total FROM bandoche.process_runs")).rows;
+  await db.query("UPDATE bandoche.lot_flow_clock SET next_at = $1", [at(2820)]);
+  await tick("lot_flow", 2879.5);
+  assert.deepEqual((await db.query("SELECT count(*)::int AS total FROM bandoche.process_runs")).rows, [runCount]);
   await db.exec(`SELECT bandoche.prune_wafer_samples('${at(1440 * 92)}')`);
   assert.equal((await db.query("SELECT count(*)::int AS n FROM bandoche.process_runs WHERE lot_id IS NOT NULL")).rows[0].n, 0);
   console.log("전 공정 통과", passed, "중지", JSON.stringify(stops), "LOT", lots.size, "소요(ms)", JSON.stringify(spent));
