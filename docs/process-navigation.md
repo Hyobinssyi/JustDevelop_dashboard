@@ -7,6 +7,7 @@
 | 종합 현황 | `#overview` | 공정별 LOT 통과율·최신 검사값 | [공통 API의 종합현황 스냅샷](process-api.md#종합현황-스냅샷) |
 | 웨이퍼 제조 | `#wafer` | [DB 웨이퍼 데이터](wafer-quality.md), 파일로 직접 열면 [예시](../ui/wafer-data.js) | [#8](https://github.com/Hyobinssyi/JustDevelop_dashboard/issues/8) |
 | 산화 | `#oxidation` | [DB 산화 데이터](oxidation.md), 파일로 직접 열면 건식 예시 | [#12](https://github.com/Hyobinssyi/JustDevelop_dashboard/issues/12) |
+| 이온주입 | `#implant` | [면저항과 주입 깊이](lot-flow.md#이온주입-38). 기록이 없거나 파일로 직접 열면 시연 데이터 | — |
 | 알람 이력 | `#alarms` | 6개 공정에서 저장한 알람 | 종합현황과 같은 스냅샷 |
 | 설비 관리 | `#manage` | [웨이퍼 설비와 기준값](wafer-criteria.md). 연결할 수 없으면 기준 문서의 값 | 산화 기준은 산화 화면에서 관리 |
 

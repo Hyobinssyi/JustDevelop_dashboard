@@ -121,3 +121,26 @@ test("금속 배선 화면은 층별 공정과 끊김의 같은 층 측정값을
   const table = await p.textContent(".flow-table");
   assert.match(table, /1층 · 포토[\s\S]+2층 · 포토[\s\S]+3층 · 포토[\s\S]*투입 전/);
 });
+
+test("이온주입 기록이 생기면 카드와 LOT 추적에 산화 다음 단계로 나타난다", async t => {
+  const inspect = (metric, value, unit, level) => ({...reason, metric, value, unit, limit_unit:unit, level, target:100, normal_limit:5, warning_limit:10});
+  const bad = inspect("sheet_resistance_ohm_sq", 118.3, "Ω/sq", "danger");
+  const p = await open(t, "", {lots: [
+    row("implant", "BAD", 15, "stopped", {inspection:bad, reasons:[bad], stopped_at:bad.measured_at,
+      inspections:[bad, inspect("implant_depth_nm", 100.4, "nm", "normal")]}),
+    row("oxidation", "BAD", 5, "passed"), row("wafer", "BAD", 0, "passed")
+  ]});
+  const card = p.locator('#overview-processes .ox-card[href="#implant"]');
+  assert.match(await card.textContent(), /이온주입 중지[\s\S]+118\.3 Ω\/sq/);
+  await p.goto("https://dashboard.test/index.html#flow");
+  await p.waitForSelector(".flow-stop");
+  assert.match(await p.textContent(".flow-stop"), /이온주입 공정에서 중지[\s\S]+면저항 118\.3 Ω\/sq/);
+  assert.match(await p.textContent(".flow-table"), /산화[\s\S]+이온주입[\s\S]+주입 깊이 100\.4 nm[\s\S]*포토/);
+  assert.equal(await p.locator('[data-lot="BAD"] .flow-step').count(), 7);
+  // 단계가 늘어도 한 줄에 놓인다.
+  for (const width of [320, 390, 768, 1300]) {
+    await p.setViewportSize({width, height:860});
+    assert.equal(await p.locator('[data-lot="BAD"] .flow-step').evaluateAll(steps => new Set(steps.map(step => step.offsetTop)).size), 1, String(width));
+    assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth), String(width));
+  }
+});

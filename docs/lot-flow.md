@@ -85,7 +85,7 @@ FROM bandoche.demo_samples;
 
 ```sh
 npm install --no-save --package-lock=false @electric-sql/pglite@0.6.4 playwright
-node --test test/lot-flow.pglite.cjs
+node --test test/lot-flow.pglite.cjs test/implant.pglite.cjs
 npm run build && node --test test/flow.browser.cjs
 ```
 
@@ -98,3 +98,22 @@ npm run build && node --test test/flow.browser.cjs
 - `#metal`에서 LOT 및 층별 검사값과 추이를 확인한다. 끊김이 발생하면 같은 층의 CMP → 구리 채우기 → 배리어 막 증착 → 식각 → 포토 기록을 점검 후보로 보여 준다.
 - 공정별 LOT 통과율에는 각 LOT의 최종 층 통과 또는 중지 판정 한 건만 포함한다. 앞 층을 통과하고 다음 층으로 진행 중인 LOT는 그 공정의 집계에서 대기 상태다.
 - 팀 확인이 끝난 뒤에만 [금속 배선 마이그레이션](../supabase/migrations/20261229090252_metal_layer_flow.sql)을 기존 마이그레이션 다음에 적용한다. 기존 30초 LOT 예약 작업을 사용하며 다시 적용해도 층별 LOT 시작 기준이 바뀌지 않는다.
+
+## 이온주입 (#38)
+
+`20261229103000_ion_implant.sql`을 `20261229090252_metal_layer_flow.sql` 다음에 적용한다. 적용 후 다음 30분 구간부터 시작하는 LOT가 이온주입을 하고, 이미 시작한 LOT는 기존 경로로 끝낸다. 전환 시각은 `bandoche.implant_flow_config`에 저장되며 SQL을 다시 실행해도 바뀌지 않는다. 기록이 생기기 전에는 이온주입 화면이 시연 버튼을 제공하고, 종합 현황 카드와 LOT 추적에는 이온주입이 나타나지 않는다.
+
+위치는 **산화 → 이온주입(열처리 포함) → 1층 포토**이며 LOT마다 한 번만 한다. 트랜지스터를 만드는 공정이라 배선 층마다 반복하지 않는다. 이온주입용 포토는 시연에서 생략한다.
+
+| 구분 | 열 | 화면 이름 | 목표 | 정상 | 주의 |
+| --- | --- | --- | --- | --- | --- |
+| 검사 | `sheet_resistance_ohm_sq` | 면저항 (Ω/sq) | 100 | ±5 | ±10 |
+| 검사 | `implant_depth_nm` | 주입 깊이 (nm) | 100 | ±5 | ±10 |
+| 장비 조건 | `implant_dose_e15_cm2` | 주입량 (×10¹⁵/cm²) | 1 | 판정하지 않음 | |
+| 장비 조건 | `implant_energy_kev` | 주입 에너지 (keV) | 30 | 판정하지 않음 | |
+
+- 설비는 `IMP-01`이다. 장비 조건은 `stage = 'implant'`로 30초마다 9번, 두 검사값은 5분째에 `stage = 'measure'` 한 행으로 저장하고 각각 판정한다. 하나라도 위험이면 LOT를 중지하고 포토에 넣지 않는다.
+- 이온주입 작업의 `layer_no`와 `total_layers`는 비어 있다. 1층 포토는 산화 대신 이온주입을 통과한 LOT를 받는다.
+- 불량은 다섯 LOT마다 하나씩 이온주입·포토·식각·증착·CMP 순서로 돌아간다. 이온주입 불량은 주입량 부족(면저항 높음)과 에너지 부족(깊이 얕음)이 번갈아 나온다. 앞 공정에서 먼저 중지된 LOT에는 나타나지 않는다.
+
+기준은 붕소를 가정한 시연값이며 팀 검토가 필요하다. 30 keV 붕소의 실리콘 내 평균 침투 깊이는 약 1000 Å(100 nm)로 알려져 있다. [US 4456489](https://patents.google.com/patent/US4456489) 면저항 100 Ω/sq는 주입량 10¹⁵/cm²가 모두 활성화되고 정공 이동도가 약 60 cm²/V·s라고 가정한 어림값(1 / (q·μ·주입량))이다. 실제로 깊이 분포를 재는 SIMS는 시료를 깎아 내는 검사라 LOT마다 하지 않는다. 시연에서는 표본 검사값으로 본다.
