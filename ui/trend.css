@@ -85,6 +85,13 @@
   font-size: 12px;
 }
 .trend-tip b { display: block; margin-block: 3px; color: #f3f0ff; font-size: 15px; }
+.trend-signal { stroke: var(--amber); stroke-width: 2; pointer-events: all; }
+.trend-signal ~ .trend-cursor { pointer-events: none; }
+.trend-tip:has(.trend-signal-reason) {
+  width: max-content; max-width: min(236px, 100%); padding: 8px 11px;
+  white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
+}
+.trend-signal-reason { display: block; margin-top: 4px; color: var(--amber); }
 .trend-area p, .map-message { height: 100%; display: grid; place-items: center; padding: 18px; font-size: 14px; color: var(--muted); }
 .trend-area p { position: absolute; inset: 0; }
 .trend-key { border-top: 1px solid var(--line); padding-top: 12px; gap: 19px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
@@ -93,6 +100,8 @@
 .trend-key [data-pref=average] i { background: var(--average); }
 .trend-key [data-pref=goal] i { background: none; height: 0; border-top: 2px dashed #9895ad; }
 .trend-key [data-pref=normal] i { width: 15px; height: 10px; border-radius: 2px; border: 1px solid #59b09b75; background: #4dc9a524; }
+.trend-key .trend-signal-key { color: var(--amber); }
+.trend-key .trend-signal-key i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid; background: none; }
 .trend-key [aria-pressed=false] { text-decoration: line-through; opacity: .72; }
 .trend-key button:hover { color: white; }
 .trend-time { margin-left: auto; }
@@ -138,6 +147,9 @@ body.trend-open .trend-large { pointer-events: auto; }
   .trend-key { gap: 11px; }
 }
 @container (max-width: 545px) {
+  .trend-tip:has(.trend-signal-reason) {
+    max-width: min(236px, calc(100% - 90px)); font-size: 11px; line-height: 1.4;
+  }
   .trend-header, .trend-quote { flex-wrap: wrap; }
   .trend-ranges { width: 100%; order: 3; margin: 0; }
   .trend-ranges button { flex: 1; }

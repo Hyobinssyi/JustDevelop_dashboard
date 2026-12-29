@@ -78,6 +78,9 @@ window.FabTrend = (() => {
     const count = ranges.includes(pref.count) ? pref.count : 0;
     const start = count ? Math.max(0, end - count) : 0;
     const points = values.slice(start, end);
+    // 이상 징후는 검사 판정과 별개다. 선택 구간의 실제 측정점에만 표시한다.
+    const signals = config.signals && points.map((value, i) => finite(value) ? config.signals[start + i] : null);
+    const signalCount = signals?.filter(Boolean).length;
     const valid = points.filter(finite);
     const last = points.at(-1);
     const fmt = n => finite(n) ? n.toFixed(digits) : "—";
@@ -133,7 +136,7 @@ window.FabTrend = (() => {
         <div class="trend-stats">${stats.map(([label, v]) =>
           `<div><span>${label}</span><b>${v}</b></div>`).join("")}</div>
       </div>
-      <div class="trend-area" data-pref="plot" tabindex="0" role="group" aria-label="${escape(title)} 추이. 좌우 방향키로 측정값 확인">
+      <div class="trend-area" data-pref="plot" tabindex="0" role="group" aria-label="${escape(title)} 추이. ${signalCount ? `이상 징후 ${signalCount}건. ` : ""}좌우 방향키로 측정값 확인">
         <svg aria-hidden="true"></svg>
         <div class="trend-tip" role="status" hidden></div>
         ${valid.length ? "" : "<p>표시할 측정값이 없습니다.</p>"}
@@ -143,6 +146,7 @@ window.FabTrend = (() => {
         ${hasAverage ? `<button data-pref="average" aria-pressed="${pref.average}"><i></i>이동평균 (${windowSize})</button>` : ""}
         ${targetSet ? `<button data-pref="goal" aria-pressed="${pref.goal}"><i></i>목표선</button>` : ""}
         ${normal ? `<button data-pref="normal" aria-pressed="${pref.normal}"><i></i>정상 범위</button>` : ""}
+        ${signalCount ? '<span class="trend-signal-key"><i></i>이상 징후</span>' : ""}
         <span class="trend-time">${icon("clock", 14)} ${sampleUnit
           ? `${sampleUnit === "장" ? "웨이퍼" : escape(sampleUnit)}별 ${end === values.length ? "최근" : "선택 기준"} ${points.length}회`
           : `${end ? fmtTime(end - 1) : "—"} 기준`}</span>
@@ -164,7 +168,7 @@ window.FabTrend = (() => {
     if (active || expanded) (get(`[data-pref="${active}"]`) || current.button).focus({preventScroll: true});
     if (!valid.length) return;
     const area = get(".trend-area");
-    const draw = () => plot(area, {points, recent, start, times, pref, color, tint, target, digits, windowSize,
+    const draw = () => plot(area, {points, recent, signals, start, times, pref, color, tint, target, digits, windowSize,
       fmt, fmtTime, onSelect: config.onSelect, unit, normal, sampleUnit, isLatest: end === values.length,
       tagColor: sampleUnit && level === 2 ? "#ff8fa3" : color});
     draw();
@@ -172,7 +176,7 @@ window.FabTrend = (() => {
     observer.observe(area);
   }
 
-  function plot(area, {points, recent, start, times, pref, color, tint, target, digits, windowSize,
+  function plot(area, {points, recent, signals, start, times, pref, color, tint, target, digits, windowSize,
     fmt, fmtTime, onSelect, unit, normal, sampleUnit, isLatest, tagColor}) {
     const w = area.clientWidth, h = area.clientHeight;
     if (w < 120 || h < 70) return;
@@ -255,6 +259,10 @@ window.FabTrend = (() => {
       return paths;
     }
 
+    const radius = Math.max(2, Math.min(4.5, (tx - left) / points.length * .34));
+    const marks = signals?.map((reason, i) => reason
+      ? `<circle class="trend-signal" data-index="${start + i}" cx="${x(i)}" cy="${y(points[i])}"
+           r="${i === n ? 8 : radius}" fill="${i === n ? "none" : "var(--panel)"}"/>` : "").join("");
     svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
     svg.innerHTML = `<defs>
       <linearGradient id="trend-fill" x1="0" x2="0" y1="0" y2="1">
@@ -268,20 +276,23 @@ window.FabTrend = (() => {
       ${finite(last) ? `<path d="M${left} ${ly}H${right}" stroke="${tagColor}" stroke-dasharray="3 5" opacity=".56"/>
         ${marker(tx, ly, tagColor)}<rect x="${right}" y="${ly-11}" width="${tagWidth}" height="22" rx="5" fill="${tagColor}"/>
         <text x="${right + tagWidth/2}" y="${ly+4}" text-anchor="middle" class="trend-tag">${fmt(last)}</text>` : ""}
-      <g class="trend-cursor"></g>`;
+      ${marks || ""}<g class="trend-cursor"></g>`;
     const hair = svg.lastElementChild;
     let index = n;
     function read(i) {
       index = Math.max(0, Math.min(i, n));
       const px = x(index), value = points[index], avg = recent[index];
+      const reason = signals?.[index];
       hair.innerHTML = `<path d="M${px} ${top}V${bottom}" stroke="#e1dcff" stroke-dasharray="3 4" opacity=".73"/>
-        ${finite(value) ? marker(px, y(value), index === n ? tagColor : color) : ""}`;
+        ${finite(value) ? marker(px, y(value), reason ? "var(--amber)" : index === n ? tagColor : color) : ""}`;
       const at = new Date(dates[index]);
       const stamp = !finite(+at) ? "—" : sampleUnit ? ProcessUI.stamp(at) + " KST"
         : `${date(at).slice(5)} · ${fmtTime(start + index)}`;
       tip.innerHTML = `${stamp}
-        <b>${fmt(value)} ${escape(unit)}</b>${pref.average && finite(avg) ? `MA ${windowSize}　${fmt(avg)}` : ""}`;
+        <b>${fmt(value)} ${escape(unit)}</b>${pref.average && finite(avg) ? `MA ${windowSize}　${fmt(avg)}` : ""}
+        ${reason ? `<span class="trend-signal-reason">이상 징후 · ${escape(reason)}</span>` : ""}`;
       tip.hidden = false;
+      tip.style.top = reason && y(value) < h / 2 ? Math.max(0, h - tip.offsetHeight - 4) + "px" : "";
       tip.style.left = Math.max(0, Math.min(w - tip.offsetWidth, px < w / 2 ? px + 15 : px - tip.offsetWidth - 15)) + "px";
     }
     const nearest = e => {
@@ -289,6 +300,10 @@ window.FabTrend = (() => {
       return points.reduce((j, _, i) => Math.abs(x(i) - px) < Math.abs(x(j) - px) ? i : j, 0);
     };
     const leave = () => { tip.hidden = true; hair.replaceChildren(); index = n; };
+    if (marks) {
+      area.onfocus = () => { if (area.matches(":focus-visible")) read(n); };
+      if (document.activeElement === area) area.onfocus();
+    }
     area.onpointermove = e => read(nearest(e));
     area.onpointerleave = area.onblur = leave;
     area.onclick = e => {

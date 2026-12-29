@@ -9,6 +9,43 @@ const photo = {process:"photo", equipment_id:"PHO-01", lot_id:"P", started_at, s
 const etch = {process:"etch", equipment_id:"ETC-01", lot_id:"E", started_at, status:"stopped", stopped_at:measured_at,
   inspection:{metric:"etch_depth_nm", level:"danger", value:272, target:300, normal_limit:10, warning_limit:20, version:1, measured_at}};
 
+test("증착은 막 두께로 판정하고 해당 작업의 챔버 온도, CMP 투입 여부와 앞 공정 중지를 구분한다", () => {
+  const run = {...etch, process:"deposition", lot_id:"D", equipment_id:"DEP-01",
+    inspection:{...etch.inspection, metric:"film_thickness_nm", value:535, target:500, normal_limit:15, warning_limit:30}};
+  const signal = {...run, run_id:10, measured_at:started_at, stage:"deposit", chamber_temp_c:399.6};
+  const pending = {...run, lot_id:"N", status:"running", inspection:null, stopped_at:null};
+  const rows = rowsFor("deposition", [run, etch, pending], [signal, {...signal, equipment_id:"DEP-02"},
+    {...signal, stage:"measure", measured_at}, {...signal, run_id:11}]);
+  const row = rows.find(r => r.lot_id === "D");
+  const describe = r => verdict(specs.deposition, r);
+  assert.equal(row.delta, 35);
+  assert.equal(row.level, 2);
+  assert.deepEqual(row.values, [399.6]);
+  assert.match(describe(row).title, /막 두께 과다.*LOT 중지/);
+  assert.match(describe(row).note, /35\.0 nm 두껍습니다.*CMP 미투입/);
+  assert.match(describe(rows.find(r => r.lot_id === "N")).title, /판정 대기/);
+  const missed = describe(rows.find(r => r.lot_id === "E"));
+  assert.equal(missed.title, "증착 미투입");
+  assert.match(missed.note, /식각/);
+  const [thin] = rowsFor("deposition", [{...run, inspection:{...run.inspection, value:465}},
+    {process:"cmp", lot_id:"D"}], []);
+  assert.match(describe(thin).title, /막 두께 부족/);
+  assert.match(describe(thin).note, /CMP 투입 기록 확인 필요/);
+});
+
+test("같은 증착 설비에서도 목표와 항목이 다른 막 두께는 따로 계산한다", () => {
+  const jobs = [501,503,506,508,511,3].map((value, i) => ({
+    ...etch, lot_id:"D" + i, process:"deposition", equipment_id:"DEP-01", status:"passed", stopped_at:null,
+    inspection:{metric:i < 5 ? "film_thickness_nm" : "barrier_thickness_nm", value, unit:"nm",
+      target:i < 5 ? 500 : 3, normal_limit:i < 5 ? 15 : 0.5, level:"normal",
+      measured_at:new Date(Date.parse(started_at) + i * 600000).toISOString()}
+  }));
+  const rows = rowsFor("deposition", jobs, []);
+  assert.equal(rows[0].delta, 0);
+  assert.equal(rows[0].level, 0);
+  assert.ok(rows.every(row => !row.trend));
+});
+
 test("포토 대표 검사와 같은 LOT, 설비 및 작업의 신호만 시간순으로 연결한다", () => {
   const sample = {process:"photo", equipment_id:"PHO-01", lot_id:"P", started_at, run_id:"45", measured_at: started_at,
     stage:"expose", exposure_mj_cm2:30};

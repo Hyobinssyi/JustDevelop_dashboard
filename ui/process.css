@@ -3,12 +3,13 @@ main.monitoring { --process: var(--violet); --process-grid: minmax(0, 1.945fr) m
 main[data-view=oxidation] { --process: #5ae2c6; }
 main[data-view=photo] { --process: #c09bff; }
 main[data-view=etch] { --process: #77baff; }
-main:is([data-view=photo],[data-view=etch]) > :not(.headline, #pattern-view) { display: none !important; }
+main[data-view=deposition] { --process: #ffb675; }
+main:has(> #pattern-view:not([hidden])) > :not(.headline, #pattern-view) { display: none !important; }
 main.monitoring .headline { gap: 14px; align-items: center; min-height: 50px; }
 main.monitoring .headline .title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .process-tabs, #process-controls, .process-select, .process-steps,
 .process-stats h3, .process-verdict > div { display: flex; align-items: center; }
-.process-tabs { gap: 5px; margin-right: auto; white-space: nowrap; }
+.process-tabs { gap: 5px; margin-right: auto; white-space: nowrap; flex-wrap: wrap; }
 .process-tabs a {
   gap: 10px; height: 45px; padding: 0 17px; border-radius: 11px; color: #a5a4bf;
   font-size: 18px; font-weight: 600; border: 1px solid transparent;
@@ -79,9 +80,11 @@ main.monitoring #records td { height: 47px; font-size: 14px; }
 #latest-inspection { margin: 15px 0; }
 #latest-inspection summary { color: #c4bfdc; width: fit-content; cursor: pointer; font-size: 14px; }
 #latest-inspection summary:hover { color: var(--ink); }
-@media (max-width: 1300px) {
+@media (max-width: 1390px) {
   .process-tabs a { padding: 0 11px; font-size: 16px; gap: 7px; }
   .process-select { font-size: 13px; gap: 6px; padding: 0 9px; }
+}
+@media (max-width: 1300px) {
   .process-stat, .process-verdict { padding: 14px; }
   .process-metrics { gap: 11px; }
   .process-stat strong { font-size: 25px; }
@@ -89,7 +92,7 @@ main.monitoring #records td { height: 47px; font-size: 14px; }
   .process-stat > small { font-size: 12px; }
   .process-spark { width: 30%; }
 }
-@media (max-width: 1150px) {
+@media (max-width: 1200px) {
   main.monitoring .headline { flex-wrap: wrap; gap: 10px; }
   .process-tabs { gap: 2px; }
   .process-tabs a { font-size: 15px; padding: 0 8px; }
@@ -100,7 +103,7 @@ main.monitoring #records td { height: 47px; font-size: 14px; }
   .process-stat strong small { font-size: 13px; }
   main.monitoring #analysis .analysis-grid, #pattern-view .analysis-grid, .process-stats { gap: 13px; }
 }
-@media (max-width: 1050px) {
+@media (max-width: 1120px) {
   .process-stats { grid-template-columns: minmax(0,1fr); }
   .process-verdict { min-height: 0; }
   .process-stat > small { max-width: 66%; }
@@ -143,6 +146,10 @@ main.monitoring #records td { height: 47px; font-size: 14px; }
   .process-verdict p { font-size: 13px; }
   .process-verdict small { font-size: 12px; }
   main.monitoring #records td { height: 44px; font-size: 12px; }
+}
+@media (max-width: 440px) {
+  .process-tabs a { flex-direction: column; height: 50px; gap: 1px; }
+  .process-tabs b { font-size: 10px; }
 }
 @media (max-width: 365px) {
   .process-tabs a { padding-inline: 2px; }

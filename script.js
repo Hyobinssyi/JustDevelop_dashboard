@@ -77,6 +77,15 @@ const pages = new Map([["#wafer", waferPage], ["#oxidation", oxidationPage]]);
 const customPages = new Map([
   ["#manage", managePage], ["#flow", flowPage], ["#photo", patternPage], ["#etch", patternPage]
 ]);
+// 공정별 추가 탭은 앞 공정 바로 뒤에 등록한다.
+for (const [key, spec] of Object.entries(PatternData.specs)) {
+  if (!spec.tab) continue;
+  const tab = document.createElement("a");
+  tab.href = "#" + key;
+  tab.innerHTML = `<b>${spec.tab}</b>${spec.name}`;
+  $(`.process-tabs a[href="#${spec.before.at(-1)}"]`).after(tab);
+  customPages.set(tab.hash, patternPage);
+}
 let page;
 let custom;
 const exampleHistory = new Map();
