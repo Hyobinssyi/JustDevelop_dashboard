@@ -6,6 +6,7 @@
 | --- | --- |
 | `/api/processes` | 공정 코드와 이름 |
 | `/api/processes?view=overview` | 최근 24시간 집계에 쓰는 LOT 판정과 알람 스냅샷 한 건 |
+| `/api/processes?view=lots&limit=500` | 공정별 LOT 상태와 대표 검사, 증착의 경우 두께 추세도 포함 |
 | `/api/processes?view=equipment&process=wafer` | 웨이퍼 설비의 ID, 공정, 이름 |
 | `/api/processes?view=latest&process=wafer` | 측정값이 있는 설비별 최신 행 한 건씩 |
 | `/api/processes?view=history&equipment_id=INS-01&limit=20` | 측정 시각이 최근인 순으로 최대 20건 |
@@ -30,6 +31,14 @@ const chartRows = data.items.toReversed();
 - 조회 성공 시 HTTP 200이다. `items: []`는 신규 설비이거나 해당 조건의 기록이 없다는 뜻이다. 화면에 ‘측정 대기’로 표시한다. `null`인 항목은 0으로 변환하지 않는다.
 - 단위는 측정 항목명과 기준표를 따른다. 알람의 `acknowledged_at`은 확인 시각이고 `cleared_at`은 해제 시각이다. 값이 없는 해제 시각은 진행 중임을 나타낸다.
 - 요청 형식 오류는 400 invalid_query, GET 이외의 요청은 405 method_not_allowed, DB 설정 누락은 503 not_configured, 조회 실패는 503 database_unavailable로 응답한다. 오류 본문은 `{"error":"invalid_query"}` 형태다.
+
+## 증착막 두께 추세
+
+`view=lots` 목록에서 증착 행의 `trend_signal`은 이상 징후가 있으면 감지 사유(`reason`), 연속 변화 방향(`direction`), 최근 5회 평균(`average`), 목표 대비 차이(`deviation`), 허용 편차의 절반(`limit`)을 담는다. 상승은 `up`, 하락은 `down`이며 평균 조건만 해당하면 방향은 `null`이다. 징후가 없거나 표본이 부족하면 `trend_signal` 자체가 `null`이다. `lot_id`를 지정한 단건 추적에는 이 필드를 추가하지 않는다.
+
+조회 결과 안에서 같은 설비와 기준의 대표 검사값을 시간순으로 비교한다. 위험과 미검사를 제외한 6개 값이 계속 증가하거나 감소하면 해당 시점에 표시한다. 최근 5회 평균이 목표에서 정상 허용 편차의 절반을 넘게 벗어나도 표시한다. 예를 들어 정상 범위가 500 ± 15 nm라면 평균이 492.5 nm 미만이거나 507.5 nm를 초과할 때다. 이 안내는 저장된 판정, LOT 상태, 알람 이력을 변경하지 않는다.
+
+`#deposition` 화면에서 **추세 시연**을 누르면 마지막 여섯 값이 501 → 503 → 506 → 508 → 511 → 513 nm인 예시를 볼 수 있다. 시연 중에는 서버 갱신을 멈추고 브라우저 안에서만 예시를 사용한다. **시연 종료**를 누르면 원래 설비와 필터로 돌아가 조회를 재개한다.
 
 ## 종합현황 스냅샷
 

@@ -1,14 +1,15 @@
 "use strict";
 
-// 포토·식각의 LOT 판정과 장비 조건을 같은 화면에서 조회한다.
+// 포토·식각·증착의 LOT 판정과 장비 조건을 같은 화면에서 조회한다.
 const patternPage = (() => {
   const {specs, rowsFor, levels, number, signed, verdict} = PatternData;
   const filters = {all: "전체", normal: "정상", warning: "주의", danger: "위험", pending: "대기", missed: "미투입"};
   const states = {passed: "통과", stopped: "중지", hold: "판정 대기", running: "진행 중", missed: "미투입"};
   let root, controls, key, spec, request;
-  let rows, device, selected, filter;
+  let rows, device, selected, filter, saved;
   const get = s => root.querySelector(s);
   const missed = row => row.status === "missed";
+  const matches = (row, state) => state === "signal" ? Boolean(row.trend) : state === "all" || levels[row.level] === state;
 
   async function read(query, signal) {
     const response = await fetch("/api/processes?" + query, {cache: "no-store", signal});
@@ -21,6 +22,7 @@ const patternPage = (() => {
     $(".simulation").dataset.state = state;
     $("#source").textContent = label;
     const box = get(".pattern-notice");
+    box.dataset.state = state;
     box.hidden = !text;
     box.textContent = text;
     if (retry) {
@@ -30,10 +32,38 @@ const patternPage = (() => {
       button.onclick = refresh;
       box.append(button);
     }
+    if (key === "deposition" && hosted && (saved || (!rows.length && state !== "pending"))) {
+      const demo = document.createElement("button");
+      demo.className = "btn deposition-demo";
+      demo.textContent = saved ? "시연 종료" : "추세 시연";
+      demo.onclick = toggleDemo;
+      box.append(demo);
+    }
+  }
+
+  function toggleDemo() {
+    request?.abort();
+    request = null;
+    if (saved) {
+      ({rows, device, selected, filter} = saved);
+      saved = null;
+      notice("pending", "연결 중", rows.length ? "" : "증착 기록을 불러오는 중입니다.");
+      render();
+      refresh();
+    } else {
+      saved = {rows, device, selected, filter};
+      rows = Deposition.demo();
+      device = selected = null;
+      filter = "all";
+      notice("preview", "추세 시연", "시연 전용 데이터입니다. 마지막 6회는 막 두께가 정상 범위 안에서 연속 상승합니다.");
+      render();
+    }
+    get(".pattern-notice .deposition-demo, .signal-bar .deposition-demo")?.focus({preventScroll:true});
+    window.scrollTo(0, 0);
   }
 
   async function refresh() {
-    if (!root || !hosted) return;
+    if (!root || !hosted || saved) return;
     request?.abort();
     const controller = request = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]);
@@ -67,7 +97,7 @@ const patternPage = (() => {
   function choose(row) {
     selected = row.lot_id;
     if (missed(row)) filter = "missed";
-    else if (filter !== "all" && filter !== levels[row.level]) filter = "all";
+    else if (!matches(row, filter)) filter = "all";
     render();
   }
 
@@ -85,14 +115,18 @@ const patternPage = (() => {
   }
 
   function analysis(entered, row, siblings) {
-    const history = missed(row) ? [row] : entered.slice().reverse();
+    // 목표가 다른 일반 막과 배리어 막을 같은 선으로 잇지 않는다.
+    const metric = item => item.inspection?.metric ?? spec.metric;
+    const history = missed(row) ? [row] : entered.filter(item => metric(item) === metric(row)).reverse();
     const limit = row.inspection?.normal_limit;
     const {target} = row;
     FabTrend.render(get(".pattern-trend"), {
-      scope: key, title: spec.title, unit: "nm", sampleUnit: "LOT", digits: 1,
+      scope: key, title: metric(row) === "barrier_thickness_nm" ? "배리어 막 두께" : spec.title,
+      unit: "nm", sampleUnit: "LOT", digits: 1,
       level: missed(row) ? undefined : row.level, color: spec.color, target,
       normal: Number.isFinite(limit) && Number.isFinite(target) ? [target - limit, target + limit] : undefined,
       values: history.map(item => item.value ?? null), times: history.map(item => item.inspection?.measured_at ?? null),
+      signals: key === "deposition" ? history.map(item => item.trend?.reason ?? null) : undefined,
       ranges: [10, 20, 60], selected: history.indexOf(row), onSelect: index => choose(history[index])
     });
     const i = siblings.indexOf(row);
@@ -119,25 +153,57 @@ const patternPage = (() => {
     ProcessUI.stats(get(".pattern-stats"), [
       {label: "마지막 " + spec.signal, unit: spec.unit, value: number(row.values.at(-1)),
         hint: row.values.length ? "참고값 · 30초 간격" : "신호 없음",
-        icon: spec.icon, color: "#ffc27d", values: row.values},
-      {label: (key === "etch" ? "깊이" : "선폭") + " 목표 대비", unit: "nm", value: signed(row.delta),
+        icon: key === "deposition" ? "temp" : spec.icon, color: key === "deposition" ? "#66dcd0" : "#ffc27d", values: row.values},
+      {label: (key === "etch" ? "깊이" : spec.measurement) + " 목표 대비", unit: "nm", value: signed(row.delta),
         hint: "목표 " + number(row.target) + " nm", icon: "gauge", color: spec.color,
         values: trend.map(item => item.delta)},
       {label: `최근 ${recent.length} LOT 중지`, unit: "건", value: String(count(recent)),
         hint: spec.measurement + " 위험 판정", icon: "bell", color: "#ed95da",
         values: recent.map((_, i) => count(entered.slice(i, i + 20))).reverse()}
-    ], {...result, level: row.level, link: "LOT 추적", onClick: () => flowPage.openLot(row.lot_id, key)});
+    ], {...result, level: row.level, link: saved ? null : "LOT 추적", onClick: () => flowPage.openLot(row.lot_id, key)});
+    if (key === "deposition") trendSummary(row);
+  }
+
+  function trendSummary(row) {
+    const bar = get(".signal-bar");
+    const reason = row.trend?.reason;
+    const message = reason ? reason + " · 설비 점검 권장"
+      : missed(row) ? "증착 미투입 LOT입니다."
+      : row.level === 3 ? "대표 검사 결과를 기다리고 있습니다."
+      : row.level === 2 ? "위험 측정값은 추세 계산에서 제외합니다."
+      : "같은 설비의 연속 변화와 최근 5회 평균을 확인합니다.";
+    bar.classList.toggle("flagged", Boolean(reason));
+    bar.innerHTML = `<div class="signal-label">${icon("trend",17)}${reason ? "이상 징후" : "추세 분석"}</div>
+      <p>${ProcessUI.esc(message)}</p><div class="signal-actions">
+        <button class="signal-help">${icon("info",15)}감지 기준</button>
+        ${saved ? "" : `<button class="btn deposition-demo">${icon("wave",16)}추세 시연</button>`}
+      </div>`;
+    bar.querySelector(".signal-help").onclick = () => {
+      const limit = row.inspection?.normal_limit;
+      const band = Number.isFinite(limit) ? ` (현재 ±${limit / 2} nm)` : "";
+      showDetail("증착막 두께 이상 징후", `<div class="signal-rules">
+        <p>같은 설비와 판정 기준의 LOT별 대표 검사값을 시간순으로 비교합니다. 다음 중 하나라도 충족하면 해당 측정점에 표시합니다.</p>
+        <ol><li>6회 연속 측정한 막 두께가 계속 증가하거나 계속 감소합니다.</li>
+          <li>최근 5회 평균과 목표의 차이가 정상 허용 편차의 절반${band}을 넘습니다.</li></ol>
+        <p>차트의 이동평균은 위험 판정을 포함합니다. 이상 징후를 계산할 때는 위험과 미검사를 건너뛰고, 각 규칙에 필요한 검사 수가 모인 뒤부터 표시합니다.</p>
+        <p class="detail-note">챔버 온도는 참고값입니다. 이상 징후는 설비 점검을 권장하는 안내로, 검사 등급이나 LOT 진행 상태를 변경하지 않습니다.</p>
+        <p class="detail-note">단면은 외부 재료가 표면에 쌓이는 원리를 보여 줍니다. LOT당 한 번의 두께 검사로 위치별 불균일이나 빈틈을 판정할 수 없습니다.</p></div>`);
+    };
+    if (!saved) bar.querySelector(".deposition-demo").onclick = toggleDemo;
   }
 
   function log(shown, row) {
     const cols = ["검사 시각", "LOT ID", `${spec.signal} (${spec.unit})`, `${spec.measurement} (nm)`,
       "목표 대비 (nm)", "판정", "LOT 상태"];
+    const deposition = key === "deposition";
+    const choices = deposition ? {...filters, signal:"이상 징후"} : filters;
+    if (deposition) cols.push("추세");
     const esc = ProcessUI.esc;
     const panel = get(".pattern-log");
     const offset = panel.querySelector(".table-scroll")?.scrollLeft ?? 0;
     panel.innerHTML = `<div class="panel-head"><h2>${spec.name} 검사 기록</h2>
       <small>${device ? esc(device) + " · " : ""}최신순</small>
-      <div class="filters" role="group" aria-label="판정 필터">${Object.entries(filters).map(([state, label]) =>
+      <div class="filters" role="group" aria-label="판정 필터">${Object.entries(choices).map(([state, label]) =>
         `<button data-state="${state}" aria-pressed="${filter === state}">${label}</button>`).join("")}</div>
       <button class="btn pattern-csv" ${shown.length ? "" : "disabled"}>${icon("download", 16)}CSV 저장</button></div>
       <div class="table-scroll"><table aria-label="${spec.name} 검사 기록">
@@ -148,7 +214,9 @@ const patternPage = (() => {
           <td data-field="${cols[2]}">${number(item.values.at(-1))}</td>
           <td data-field="${cols[3]}" class="${levelClass(item.level)}">${number(item.value)}</td>
           <td data-field="${cols[4]}">${signed(item.delta)}</td><td>${missed(item) ? "—" : badge(item.level)}</td>
-          <td data-field="${cols[6]}">${states[item.status]}</td><td>${icon("next", 16)}</td></tr>`).join("")}</tbody></table>
+          <td data-field="${cols[6]}">${states[item.status]}</td>
+          ${deposition ? `<td class="signal-cell">${item.trend ? `<span title="${esc(item.trend.reason)}">${icon("trend",14)}이상 징후</span>` : "—"}</td>` : ""}
+          <td>${icon("next", 16)}</td></tr>`).join("")}</tbody></table>
         ${shown.length ? "" : `<p class="pattern-empty" role="status">해당하는 LOT 기록이 없습니다. 위 분석은 ${esc(row.lot_id)} 기준입니다.</p>`}
       </div>`;
     panel.querySelector(".table-scroll").scrollLeft = offset;
@@ -168,11 +236,16 @@ const patternPage = (() => {
     panel.querySelector(".pattern-csv").onclick = () => ProcessUI.csv(`FabScope_가상_${spec.name}_${device || "미투입"}.csv`, [
       cols, ...shown.map(item => [item.inspection?.measured_at ? ProcessUI.stamp(item.at) : "", item.lot_id,
         item.values.at(-1), item.value, item.delta == null ? "" : number(item.delta), missed(item) ? "" : names[item.level], states[item.status]])
-    ]);
+    ].map((fields, i) => {
+      if (!deposition || !i) return fields;
+      const {trend} = shown[i - 1];
+      return [...fields, trend ? "이상 징후 · " + trend.reason : ""];
+    }));
   }
 
   function render() {
     const area = get(".pattern-data");
+    area.classList.toggle("is-demo", Boolean(saved));
     area.hidden = !rows.length;
     if (!rows.length) {
       controls.replaceChildren();
@@ -184,6 +257,7 @@ const patternPage = (() => {
       area.innerHTML = `<div class="analysis-grid"><div class="pattern-trend"></div>
         <section class="analysis-side pattern-side"></section></div>
         <section class="pattern-stats" aria-label="주요 지표와 판정"></section>
+        ${key === "deposition" ? '<section class="signal-bar" aria-label="막 두께 추세"></section>' : ""}
         <section class="panel pattern-log"></section>`;
     }
     const focus = document.activeElement;
@@ -193,7 +267,7 @@ const patternPage = (() => {
     const lots = rows.filter(item => missed(item) || item.equipment_id === device);
     const entered = lots.filter(item => !missed(item));
     const matching = filter === "missed" || (!entered.length && filter === "all") ? lots.filter(missed)
-      : entered.filter(item => filter === "all" || levels[item.level] === filter);
+      : entered.filter(item => matches(item, filter));
     // 결과가 없는 필터에서는 보고 있던 LOT의 분석을 유지하고 표에 안내를 표시한다.
     const choices = matching.length ? matching : lots;
     const row = choices.find(item => item.lot_id === selected) || matching[0] || entered[0] || lots[0];
@@ -210,6 +284,8 @@ const patternPage = (() => {
     } else if (focus.dataset.state) restore(`.filters [data-state="${filter}"]`);
     else if (focusedLot) restore(`[data-pattern-lot="${CSS.escape(focusedLot)}"] button`);
     else if (focus.matches(".pattern-csv")) restore(".pattern-csv");
+    else if (focus.matches(".signal-help")) restore(".signal-help");
+    else if (focus.matches(".deposition-demo")) restore(".deposition-demo");
     else if (focus.tagName === "SELECT") {
       const label = CSS.escape(focus.getAttribute("aria-label"));
       controls.querySelector(`[aria-label="${label}"]`)?.focus({preventScroll: true});
@@ -231,14 +307,18 @@ const patternPage = (() => {
     close();
     key = process;
     spec = specs[key];
+    document.title = `${spec.name} · FabScope`;
+    $("h1").textContent = spec.name;
     root = container;
     root.style.setProperty("--diagram-color", spec.color);
     controls = toolbar;
     rows = [];
+    saved = null;
     device = selected = null;
     filter = "all";
     root.innerHTML = '<div class="pattern-notice" role="status"></div><div class="pattern-data"></div>';
     if (!hosted) {
+      if (key === "deposition") return toggleDemo();
       notice("preview", "로컬 시연", spec.name + " LOT 측정값은 배포된 주소에서 확인할 수 있습니다.");
       return;
     }
@@ -251,6 +331,7 @@ const patternPage = (() => {
    if (!Number.isFinite(value) || !Number.isFinite(target) || target <= 0) {
      return '<p>' + (status === "missed" ? "해당 공정 미투입" : "검사 및 판정 대기") + '</p>';
    }
+   if (key === "deposition") return Deposition.render(row);
    // 숫자는 원 측정값, 개념도는 과도한 축소·확대를 피하도록 비율을 제한한다.
    const ratio = Math.max(.55, Math.min(1.35, value / target));
    const width = 64 * ratio, left = 181 - width / 2, right = left + width;

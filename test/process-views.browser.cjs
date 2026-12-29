@@ -35,7 +35,7 @@ test("과거 검사 선택과 새로고침 후에도 웨이퍼 맵과 표의 선
   assert.equal(await p.textContent(".wm-id"), latest);
   await p.click('[data-pref="normal"]');
   assert.equal(await p.getAttribute('[data-pref="normal"]', "aria-pressed"), "false");
-  assert.equal(await p.locator(".process-tabs a").count(), 4);
+  assert.equal(await p.locator(".process-tabs a").count(), 5);
   await p.click('.process-tabs [href="#oxidation"]');
   await p.waitForSelector(".ox-map");
   await p.goBack();
@@ -109,4 +109,83 @@ test("포토·식각 LOT 판정, 신호, 필터, CSV, 선택한 LOT 추적과 �
   await p.waitForSelector(".flow-stop");
   assert.equal(await p.getAttribute('.flow-lot[aria-pressed="true"]', "data-lot"), "E");
   assert.match(await p.innerText(".flow-stop"), /식각 공정에서 중지/);
+});
+
+test("증착 추세와 검사 판정, CSV, 시연과 실제 LOT의 분리 및 자동 갱신을 확인한다", async t => {
+  const p = await setup(t);
+  const runs = [535,501,503,506,508,511,513].map((value, i) => {
+    const time = ms => new Date(Date.parse(started_at) + i * 600000 + ms).toISOString();
+    const danger = i === 0;
+    const inspection = {metric:"film_thickness_nm", value, measured_at:time(270000), unit:"nm",
+      target:500, normal_limit:15, warning_limit:30, level:danger ? "danger" : "normal", version:1};
+    return {process:"deposition", lot_id:"D" + i, started_at:time(0), equipment_id:"DEP-01",
+      status:danger ? "stopped" : "passed", stopped_at:danger ? inspection.measured_at : null, inspection};
+  });
+  const lots = [...runs, job("etch", "E", "danger", 272),
+    {...runs[1], lot_id:"N", status:"running", inspection:null}].reverse();
+  const history = [{...runs[6], stage:"deposit", chamber_temp_c:399.6, run_id:6, measured_at:runs[6].started_at}];
+  let reads = 0;
+  await p.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (!url.pathname.startsWith("/api/")) return route.fulfill({path:path.join("dist", url.pathname)});
+    reads++;
+    const items = url.searchParams.get("view") === "history" ? history : lots;
+    return route.fulfill({json:{source:"supabase", items}});
+  });
+  await p.goto("https://dashboard.test/index.html#deposition");
+  await p.waitForSelector(".trend-signal");
+  assert.equal(await p.title(), "증착 · FabScope");
+  assert.equal(await p.getAttribute(".process-tabs [aria-current]", "href"), "#deposition");
+  assert.equal(await p.textContent(".pattern-picker strong"), "D6");
+  assert.match(await p.innerText(".signal-bar.flagged"), /6회 연속 상승.*508\.2 nm.*설비 점검 권장/);
+  assert.match(await p.innerText(".process-metrics"), /399\.6/);
+  await p.focus(".trend-area");
+  await p.keyboard.press("End");
+  assert.match(await p.innerText(".trend-signal-reason"), /6회 연속 상승/);
+  await p.click(".signal-help");
+  assert.match(await p.innerText(".signal-rules"), /±7\.5 nm/);
+  await p.click("#close");
+  const filter = state => p.click(`.pattern-log [data-state=${state}]`);
+  await filter("signal");
+  assert.equal(await p.locator(".pattern-log tbody tr").count(), 1);
+  assert.match(await p.innerText(".pattern-log tbody"), /정상\s+통과\s+이상 징후/);
+  const [file] = await Promise.all([p.waitForEvent("download"), p.click(".pattern-csv")]);
+  const csv = await readFile(await file.path(), "utf8");
+  assert.equal(csv.trim().split("\r\n").length, 2);
+  assert.match(csv, /D6,399\.6,513,13\.0,정상,통과,이상 징후.*6회 연속 상승/);
+  await filter("pending");
+  assert.match(await p.innerText(".process-verdict"), /판정 대기/);
+  await filter("missed");
+  assert.match(await p.innerText(".process-verdict"), /식각 공정에서 중지/);
+  await filter("danger");
+  assert.match(await p.innerText(".process-metrics"), /\+35\.0/);
+  assert.match(await p.innerText(".process-verdict"), /막 두께 과다.*LOT 중지[\s\S]*CMP 미투입/);
+  assert.match(await p.innerText(".pattern-log tbody"), /위험/);
+  await p.click(".signal-bar .deposition-demo");
+  assert.equal(await p.textContent(".pattern-picker strong"), "DEMO-16");
+  assert.equal(await p.locator(".process-verdict button").count(), 0);
+  const count = reads;
+  await p.clock.fastForward(30010);
+  assert.equal(reads, count);
+  for (const width of [320, 768, 1024]) {
+    await p.setViewportSize({width, height:860});
+    assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth), String(width));
+  }
+  await p.click(".pattern-notice .deposition-demo");
+  await p.waitForSelector(".simulation[data-state=online]");
+  assert.equal(await p.textContent(".pattern-picker strong"), "D0");
+  const refreshed = p.waitForResponse(r => r.url().includes("view=lots"));
+  await p.clock.fastForward(30010);
+  await refreshed;
+});
+
+test("파일로 연 증착 화면은 서버 요청 없이 시연 데이터를 표시한다", async t => {
+  const p = await setup(t);
+  const requests = [];
+  p.on("request", request => { if (/^https?:/.test(request.url())) requests.push(request.url()); });
+  await p.goto(pathToFileURL(path.resolve("dist/index.html")).href + "#deposition");
+  assert.match(await p.innerText(".pattern-notice"), /시연 전용/);
+  assert.match(await p.innerText(".signal-bar"), /6회 연속 상승/);
+  assert.equal(await p.locator(".deposition-demo").count(), 0);
+  assert.deepEqual(requests, []);
 });
