@@ -23,7 +23,7 @@ mkdirSync("dist/ui", {recursive: true});
 for (const file of [
   "index.html", "style.css", "script.js", "ui/trend.css", "ui/trend.js",
   "ui/process.css", "ui/process.js", "ui/pattern.css", "ui/pattern-data.js", "ui/pattern.js",
-  "ui/trend-signals.js", "ui/deposition.js",
+  "ui/trend-signals.js", "ui/deposition.js", "ui/implant.js",
   "ui/wafer.css", "ui/wafer-data.js", "ui/wafer.js", "ui/wafer-map.js",
   "ui/oxidation.css", "ui/oxidation-data.js", "ui/oxidation.js", "ui/flow.css", "ui/flow.js",
   "ui/manage.css", "ui/manage-data.js", "ui/manage.js"

@@ -26,7 +26,7 @@ if (!response.ok) throw new Error(data.error);
 const chartRows = data.items.toReversed();
 ```
 
-- `process`는 wafer, oxidation, photo, etch, deposition, cmp, metal 중 하나다. 공정 목록 이외의 조회에는 `equipment_id`를 함께 쓸 수 있다.
+- `process`는 wafer, oxidation, implant, photo, etch, deposition, cmp, metal 중 하나다. 공정 목록 이외의 조회에는 `equipment_id`를 함께 쓸 수 있다.
 - history와 alarms는 시작 포함, 종료 제외로 조회한다. 날짜와 시각에 시간대(Z 또는 +09:00 등)를 붙인다. 응답 시각은 UTC 기준이다. limit 기본값은 100이며 1~500이다.
 - 조회 성공 시 HTTP 200이다. `items: []`는 신규 설비이거나 해당 조건의 기록이 없다는 뜻이다. 화면에 ‘측정 대기’로 표시한다. `null`인 항목은 0으로 변환하지 않는다.
 - 단위는 측정 항목명과 기준표를 따른다. 알람의 `acknowledged_at`은 확인 시각이고 `cleared_at`은 해제 시각이다. 값이 없는 해제 시각은 진행 중임을 나타낸다.

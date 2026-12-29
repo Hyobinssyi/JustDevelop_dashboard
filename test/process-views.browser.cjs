@@ -35,7 +35,7 @@ test("과거 검사 선택과 새로고침 후에도 웨이퍼 맵과 표의 선
   assert.equal(await p.textContent(".wm-id"), latest);
   await p.click('[data-pref="normal"]');
   assert.equal(await p.getAttribute('[data-pref="normal"]', "aria-pressed"), "false");
-  assert.equal(await p.locator(".process-tabs a").count(), 5);
+  assert.equal(await p.locator(".process-tabs a").count(), 7);
   await p.click('.process-tabs [href="#oxidation"]');
   await p.waitForSelector(".ox-map");
   await p.goBack();
@@ -188,4 +188,52 @@ test("파일로 연 증착 화면은 서버 요청 없이 시연 데이터를 �
   assert.match(await p.innerText(".signal-bar"), /6회 연속 상승/);
   assert.equal(await p.locator(".deposition-demo").count(), 0);
   assert.deepEqual(requests, []);
+});
+
+test("이온주입은 기록이 없으면 시연을 제공하고 항목 전환, 기록 조회, 자동 갱신을 지원한다", async t => {
+  const p = await setup(t);
+  const inspect = (metric, value, unit, level) => ({metric, value, unit, limit_unit:unit, level, measured_at,
+    target:100, normal_limit:5, warning_limit:10, version:1});
+  const bad = inspect("implant_depth_nm", 113, "nm", "danger");
+  const run = {process:"implant", lot_id:"I", equipment_id:"IMP-01", started_at, status:"stopped", stopped_at:measured_at,
+    inspection:bad, inspections:[bad, inspect("sheet_resistance_ohm_sq", 101, "Ω/sq", "normal")], reasons:[bad]};
+  let lots = [];
+  await p.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (!url.pathname.startsWith("/api/")) return route.fulfill({path:path.join("dist", url.pathname)});
+    const items = url.searchParams.get("view") === "history"
+      ? lots.map(row => ({...row, run_id:"9", stage:"implant", measured_at:started_at, implant_dose_e15_cm2:1, implant_energy_kev:33.9})) : lots;
+    return route.fulfill({json:{source:"supabase", items}});
+  });
+  await p.goto("https://dashboard.test/index.html#implant");
+  await p.click(".pattern-notice .deposition-demo");
+  assert.match(await p.innerText(".pattern-notice"), /시연 전용/);
+  assert.equal(await p.title(), "이온주입 · FabScope");
+  const metric = p.getByLabel("추이 항목", {exact:true});
+  await p.click('.pattern-log [data-state="danger"]');
+  assert.equal(await p.textContent(".pattern-picker strong"), "DEMO-04");
+  assert.match(await p.innerText(".process-metrics"), /0\.85[\s\S]*\+18\.3/);
+  await p.getByLabel("LOT 선택", {exact:true}).selectOption("DEMO-08");
+  assert.match(await p.innerText(".process-verdict"), /면저항 정상 · LOT 중지[\s\S]*주입 깊이 87\.6 nm/);
+  await metric.selectOption("implant_depth_nm");
+  assert.equal(await p.textContent(".pattern-picker strong"), "DEMO-08");
+  assert.match(await p.innerText(".process-verdict"), /주입 깊이 얕음/);
+  assert.match(await p.innerText(".pattern-section"), /87\.6 nm/);
+  for (const width of [320, 390, 560, 768, 1024, 1280, 1500]) {
+    await p.setViewportSize({width, height:860});
+    assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth), String(width));
+  }
+  // 시연을 끝내면 고른 항목을 유지한 채 서버 기록으로 돌아간다.
+  lots = [run];
+  await p.click(".pattern-notice .deposition-demo");
+  await p.waitForSelector(".simulation[data-state=online]");
+  assert.equal(await p.textContent(".pattern-picker strong"), "I");
+  assert.match(await p.innerText(".process-verdict"), /주입 깊이 깊음[\s\S]*에너지가 높았는지/);
+  assert.match(await p.innerText(".process-metrics"), /33\.90/);
+  const [file] = await Promise.all([p.waitForEvent("download"), p.click(".pattern-csv")]);
+  assert.match(await readFile(await file.path(), "utf8"), /,I,33\.9,113,13\.0,위험,중지/);
+  const refreshed = p.waitForResponse(r => r.url().includes("view=lots"));
+  await p.clock.fastForward(30010);
+  await refreshed;
+  assert.equal(await metric.inputValue(), "implant_depth_nm");
 });

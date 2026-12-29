@@ -1,6 +1,6 @@
 "use strict";
 
-// LOT 추적 (#22): 한 LOT가 여섯 공정을 지나는 과정과 멈춘 공정, 근거를 보여 준다.
+// LOT 추적 (#22): 한 LOT가 공정을 지나는 과정과 멈춘 공정, 근거를 보여 준다.
 const flowPage = (() => {
   const STEPS = [
     {id: "wafer", name: "웨이퍼"}, {id: "oxidation", name: "산화"},
@@ -9,6 +9,8 @@ const flowPage = (() => {
     {id: "deposition", name: "증착", metric: "막 두께", condition: "챔버 온도", key: "chamber_temp_c", unit: "°C"},
     {id: "cmp", name: "CMP", metric: "남은 막 두께", condition: "연마 압력", key: "polish_pressure_kpa", unit: "kPa"}
   ];
+  // 산화와 1층 포토 사이에 한 번만 한다 (#38).
+  const IMPLANT = {id: "implant", name: "이온주입", metric: "면저항"};
   const METAL = {id: "metal", name: "금속 배선", metric: "배선 저항", condition: "구리 채움 전류",
     key: "copper_current_a", unit: "A"};
   const FILL = {id: "metal_fill", name: "구리 채우기"};
@@ -19,7 +21,8 @@ const flowPage = (() => {
   const METRIC = {thickness_um: "기판 두께", ttv_um: "두께 편차", furnace_temp_c: "확산로 온도",
     oxide_thickness_nm: "산화막 두께", nonuniformity_pct: "비균일도", cd_nm: "선폭", etch_depth_nm: "식각 깊이",
     film_thickness_nm: "막 두께", remaining_thickness_nm: "남은 막 두께",
-    barrier_thickness_nm: "배리어 막 두께", wiring_resistance_ohm: "배선 저항", open_count: "끊김 (Open)", short_count: "붙음 (Short)"};
+    barrier_thickness_nm: "배리어 막 두께", wiring_resistance_ohm: "배선 저항", open_count: "끊김 (Open)", short_count: "붙음 (Short)",
+    sheet_resistance_ohm_sq: "면저항", implant_depth_nm: "주입 깊이"};
   const POSITION = {inlet: "입구", middle: "중앙", outlet: "출구"};
   const STATUS = {running: ["pending", "진행 중"], passed: ["normal", "통과"], stopped: ["danger", "중지"],
     hold: ["warning", "판정 대기"], waiting: ["pending", "다음 공정 대기"], done: ["normal", "전 공정 통과"], missed: ["pending", "미투입"]};
@@ -58,15 +61,21 @@ const flowPage = (() => {
       if (!map.has(row.lot_id)) map.set(row.lot_id, new Map());
       map.get(row.lot_id).set(key(row.process, row.layer_no), row);
     }
+    // 이온주입을 시작하기 전에 만든 LOT에는 이 단계를 표시하지 않는다.
+    const begun = [...map.values()].filter(jobs => jobs.has(key("implant")) && jobs.has(key("wafer")))
+      .map(jobs => Date.parse(jobs.get(key("wafer")).started_at));
+    const since = begun.length ? Math.min(...begun) : Infinity;
     const tracked = [];
     for (const [id, jobs] of map) {
       const wafer = jobs.get(key("wafer"));
       if (!wafer) continue;
       const total = [...jobs.values()].find(row => row.total_layers)?.total_layers || 0;
+      const skipped = [...jobs.values()].some(row => row.process === "photo") || Date.parse(wafer.started_at) < since;
+      const front = [...STEPS.slice(0, 2), ...(jobs.has(key("implant")) || !skipped ? [IMPLANT] : [])];
       const entries = total ? [
-        ...STEPS.slice(0, 2),
+        ...front,
         ...Array.from({length: total}, (_, i) => LAYER.map(step => ({...step, layer: i + 1}))).flat()
-      ] : STEPS;
+      ] : [...front, ...STEPS.slice(2)];
       const route = entries.map(step => ({...step, row: jobs.get(key(step.id, step.layer))}));
       const latest = route.findLast(item => item.row);
       const {status, last_at} = latest.row;
@@ -119,7 +128,7 @@ const flowPage = (() => {
     if (id === "wafer") return `검사 ${row.wafers}장 중 통과 ${row.passed}장 · 평균 ${fixed(row.thickness_um)} µm`;
     if (id === "oxidation") return `중앙 ${fixed(row.middle_nm)} nm · 비균일도 ${fixed(row.nonuniformity_pct, 2)} %`;
     if (id === "metal_fill") return row.status === "passed" ? "구리 채움 완료" : "구리 채우는 중";
-    if (id === "metal" && row.inspections?.length) return row.inspections.map(i =>
+    if (["metal", "implant"].includes(id) && row.inspections?.length) return row.inspections.map(i =>
       `${METRIC[i.metric]} ${fixed(i.value, i.metric.endsWith("_count") ? 0 : 1)} ${esc(i.unit)}`).join(" · ");
     const i = row.inspection;
     return i ? `${METRIC[i.metric] || esc(i.metric)} ${fixed(i.value)} ${esc(i.unit)} · ${LEVEL[i.level] || "판정 대기"}` : "검사 전";
@@ -323,7 +332,7 @@ const flowPage = (() => {
   function openLot(id, process) {
     linkedLot = picked = id;
     filter = "all";
-    step = process;
+    step = BACK.some(info => info.id === process) ? process : "photo";
     condition = [];
     items = null;
     lots = [];
@@ -378,13 +387,16 @@ const flowPage = (() => {
     let rows;
     try { rows = await get(URL); } catch { /* 아래에서 실패 안내를 그린다. */ }
     if (mine !== cardRequest) return;
-    BACK.slice(0, elements.length).forEach((info, index) => {
+    [IMPLANT, ...BACK].slice(0, elements.length).forEach((info, index) => {
       const list = rows?.filter((row) => row.process === info.id) ?? [];
+      // 아직 기록이 없는 새 공정은 카드를 띄우지 않는다.
+      elements[index].hidden = info === IMPLANT && !list.length;
+      if (elements[index].hidden) return elements[index].replaceChildren();
       const last = list[0];
       const checked = list.find((row) => row.inspection);
       const stopped = list.find((row) => row.status === "stopped");
       elements[index].innerHTML = !rows ? `<p class="ox-box ox-note">${info.name} 데이터를 가져오지 못했습니다.</p>`
-        : `<a class="ox-box ox-card" href="${info.id === "metal" ? "#metal" : "#flow"}"><h2>${info.name} ${last ? chip(last.status) : ""}</h2>` + (last
+        : `<a class="ox-box ox-card" href="${["metal", "implant"].includes(info.id) ? "#" + info.id : "#flow"}"><h2>${info.name} ${last ? chip(last.status) : ""}</h2>` + (last
           ? `<p class="ox-note">${esc(last.lot_id)} · ${clock(last.started_at)} 투입</p>
             <dl><div><dt>최근 ${METRIC[checked?.inspection.metric] || info.metric}</dt><dd>${fixed(checked?.inspection.value)} ${esc(checked?.inspection.unit)}</dd></div>
             <div><dt>판정</dt><dd>${checked ? LEVEL[checked.inspection.level] || "판정 대기" : "—"}</dd></div></dl>

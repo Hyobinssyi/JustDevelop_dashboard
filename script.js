@@ -45,13 +45,14 @@ const processes = [
   {key:"deposition", name:"증착", english:"Deposition", inspection:"막 두께"},
   {key:"cmp", name:"CMP", english:"CMP", inspection:"남은 막 두께"}
 ];
-const processNames = {wafer:"웨이퍼 제조", oxidation:"산화", metal:"금속 배선",
+const processNames = {wafer:"웨이퍼 제조", oxidation:"산화", implant:"이온주입", metal:"금속 배선",
   ...Object.fromEntries(processes.map(({key, name}) => [key, name]))};
 const alarmNames = {
   thickness_um:"기판 두께", ttv_um:"두께 편차", furnace_temp_c:"확산로 온도",
   oxide_thickness_nm:"산화막 두께", nonuniformity_pct:"비균일도",
   cd_nm:"선폭", etch_depth_nm:"식각 깊이", film_thickness_nm:"막 두께",
-  remaining_thickness_nm:"남은 막 두께", barrier_thickness_nm:"배리어 막 두께", wiring_resistance_ohm:"배선 저항", open_count:"끊김", short_count:"붙음"
+  remaining_thickness_nm:"남은 막 두께", barrier_thickness_nm:"배리어 막 두께", wiring_resistance_ohm:"배선 저항", open_count:"끊김", short_count:"붙음",
+  sheet_resistance_ohm_sq:"면저항", implant_depth_nm:"주입 깊이"
 };
 const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
 const assessmentLevels = new Map([["normal", 0], ["warning", 1], ["danger", 2]]);
@@ -75,7 +76,8 @@ const overviewColumns = [
 const pages = new Map([["#wafer", waferPage], ["#oxidation", oxidationPage]]);
 // 측정값 표 대신 화면 전체를 직접 그리는 메뉴.
 const customPages = new Map([
-  ["#manage", managePage], ["#metal", flowPage], ["#flow", flowPage], ["#photo", patternPage], ["#etch", patternPage]
+  ["#manage", managePage], ["#metal", flowPage], ["#flow", flowPage],
+  ["#implant", patternPage], ["#photo", patternPage], ["#etch", patternPage]
 ]);
 // 공정별 추가 탭은 앞 공정 바로 뒤에 등록한다.
 for (const [key, spec] of Object.entries(PatternData.specs)) {
