@@ -69,7 +69,7 @@ const lineName = id => `LINE ${pad(id)}`;
 const badge = level => `<span class="badge ${styles[level]}"><b class="dot"></b>${names[level]}</span>`;
 const levelClass = level => level ? `highlight ${styles[level]}` : "";
 const overviewColumns = [
-  {key:"passRate", label:"LOT 통과율", unit:"%", changeUnit:"%p", icon:"trend"},
+  {key:"passRate", label:"LOT 통과율", unit:"%", changeUnit:"%p", icon:"trend", higherIsBetter:true},
   {key:"decided", label:"판정 완료 LOT", unit:"건", digits:0, icon:"chip"},
   {key:"alarms", label:"활성 알람", unit:"건", digits:0, icon:"ring", bars:true}
 ];
@@ -250,6 +250,7 @@ function renderLineTrend() {
   const rows = samples;
   FabTrend.render($(".overview-trend"), {
     scope:"overview", title:column.label, unit:column.unit, digits:column.digits ?? 1,
+    higherIsBetter:column.higherIsBetter,
     values:rows.map(row => row[column.key]), times:rows.map(row => row.at),
     metric:column.key, options:overviewColumns, onMetric:key => {
       overviewMetric = key;
@@ -356,7 +357,7 @@ function comparison(column, values) {
   const diff = Number((values.at(-1) - values.at(-2)).toFixed(column.digits ?? 1));
   const direction = diff > 0 ? "up" : "down";
   const change = diff === 0 ? "<span>변동 없음</span>" :
-    `<span class="change-${direction}">${icon(direction, 15)}<span class="sr-only">${diff > 0 ? "상승" : "하락"}</span>${Math.abs(diff).toFixed(column.digits ?? 1)}${column.changeUnit || column.unit}</span>`;
+    `<span${column.higherIsBetter ? ` class="change-${direction}"` : ""}>${icon(direction, 15)}<span class="sr-only">${diff > 0 ? "상승" : "하락"}</span>${diff > 0 ? "+" : "−"}${Math.abs(diff).toFixed(column.digits ?? 1)}${column.changeUnit || column.unit}</span>`;
   return "직전 대비 " + change;
 }
 

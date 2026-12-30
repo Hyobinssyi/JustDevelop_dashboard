@@ -275,3 +275,33 @@ test("웨이퍼 화면은 DB 값을 표시하고 실패해도 마지막 값을 �
   assert.ok(await p.isHidden("main > .panel"));
   assert.ok(await p.isVisible("#process-detail"));
 });
+
+test("공정 측정값의 직전 대비는 방향만 표시하고 LOT 통과율은 증감 색을 유지한다", async t => {
+  const p = await openPage(t);
+  await p.goto(pathToFileURL(path.resolve("dist/index.html")).href + "#wafer");
+  await p.waitForSelector(".trend-delta");
+  const observed = await p.evaluate(() => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const render = (values, unit, level, higherIsBetter = false) => {
+      FabTrend.render(root, {title:"추이 검증", values, times:[0,60000], unit, level, higherIsBetter});
+      const delta = root.querySelector(".trend-delta");
+      return {direction:delta.textContent.trim(), color:getComputedStyle(delta).color,
+        positive:delta.classList.contains("pos"), negative:delta.classList.contains("neg"),
+        arrow:Boolean(delta.querySelector("svg"))};
+    };
+    return [
+      render([102,98.9],"Ω/sq",0),
+      render([775,795],"µm",2),
+      render([50,75],"%",undefined,true),
+      render([75,50],"%",undefined,true)
+    ];
+  });
+  const [normalDown, dangerUp, passUp, passDown] = observed;
+  assert.equal(normalDown.color, dangerUp.color);
+  assert.ok(!normalDown.negative && !dangerUp.positive);
+  assert.match(normalDown.direction, /-3\.1/);
+  assert.match(dangerUp.direction, /\+20\.0/);
+  assert.ok(observed.every(result => result.arrow));
+  assert.ok(passUp.positive && passDown.negative && passUp.color !== passDown.color);
+});
