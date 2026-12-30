@@ -67,7 +67,7 @@ window.FabTrend = (() => {
   function render(root, config) {
     observer?.disconnect();
     const {scope = "overview", title, values, times, target, options, metric, onMetric, level, sampleUnit,
-      digits = 1, unit, color = "#b298ff", selected = values.length - 1} = config;
+      digits = 1, unit, color = "#b298ff", selected = values.length - 1, higherIsBetter = false} = config;
     const limits = config.normal;
     const normal = Array.isArray(limits) && limits.length === 2 && limits.every(finite) && limits[0] < limits[1]
       ? limits : null;
@@ -87,6 +87,7 @@ window.FabTrend = (() => {
     const hasChange = finite(last) && finite(points.at(-2));
     const targetSet = finite(target);
     const change = hasChange ? Number((last - points.at(-2)).toFixed(digits)) : null;
+    const changeTone = higherIsBetter && hasChange && change !== 0 ? (change > 0 ? "pos" : "neg") : "";
     const fmtTime = i => {
       const at = times[i] == null ? null : new Date(times[i]);
       if (!at || !finite(+at)) return "—";
@@ -129,7 +130,7 @@ window.FabTrend = (() => {
       </div>
       <div class="trend-quote">
         <strong>${fmt(last)}<small>${escape(unit)}</small></strong>
-        <span class="trend-delta ${change < 0 ? "neg" : ""}"><small>직전 대비</small>
+        <span class="trend-delta${changeTone ? " " + changeTone : ""}"><small>직전 대비</small>
           ${!hasChange ? "—" : (change === 0 ? "변동 없음" :
             svg(change > 0 ? "rise" : "fall", 16) + (change > 0 ? "+" : "") + fmt(change) + (unit === "%" ? "%p" : ""))}
         </span>

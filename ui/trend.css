@@ -60,7 +60,8 @@
 .trend-quote { gap: 14px; margin: 10px 0; }
 .trend-quote > strong { font-size: clamp(36px,3.3vw,60px); font-weight: 610; letter-spacing: -.045em; line-height: 1.15; }
 .trend-quote strong small { font-size: 19px; color: var(--muted); margin-left: 6px; font-weight: 450; letter-spacing: -.025em; }
-.trend-delta { color: var(--teal); gap: 4px; white-space: nowrap; font-size: 14px; font-weight: 560; }
+.trend-delta { color: var(--ink); gap: 4px; white-space: nowrap; font-size: 14px; font-weight: 560; }
+.trend-delta.pos { color: var(--teal); }
 .trend-delta.neg { color: var(--red); }
 .trend-delta small, .trend-stats span { color: var(--muted); font-weight: 400; font-size: 12px; }
 .trend-stats { gap: clamp(17px,2vw,38px); margin-left: auto; }
