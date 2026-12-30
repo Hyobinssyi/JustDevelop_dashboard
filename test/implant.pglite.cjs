@@ -45,6 +45,20 @@ test("전환 뒤 LOT는 산화와 1층 포토 사이에 이온주입을 한 번 
 
   await db.exec("SET ROLE bandoche_app");
   const read = query => readProcessData(db, parseQuery(query));
+  assert.deepEqual(await read({view:"lot_routes"}), []);
+  await db.exec("RESET ROLE");
+  await db.exec(migration("20261230084607_lot_route_read_access.sql"));
+  await db.exec(migration("20261230084607_lot_route_read_access.sql"));
+  await db.exec("SET ROLE bandoche_app");
+  assert.deepEqual(await read({view:"lot_routes"}), [
+    {process:"metal", first_lot_at:new Date(at(FROM)), total_layers:3},
+    {process:"implant", first_lot_at:new Date(at(CUT))}
+  ]);
+  await assert.rejects(db.query("SELECT singleton FROM bandoche.metal_flow_config"), {code:"42501"});
+  await assert.rejects(db.query("UPDATE bandoche.implant_flow_config SET first_lot_at = now()"), {code:"42501"});
+  await db.exec("SET ROLE anon");
+  await assert.rejects(db.query("SELECT first_lot_at FROM bandoche.metal_flow_config"), {code:"42501"});
+  await db.exec("SET ROLE bandoche_app");
   const lots = new Map();
   for (const row of [...await read({view: "lots", limit: "500"})].sort((a, b) => a.started_at - b.started_at)) {
     if (!lots.has(row.lot_id)) lots.set(row.lot_id, []);

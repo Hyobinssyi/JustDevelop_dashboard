@@ -5,6 +5,7 @@
 | 요청 예시 | items에 담기는 값 |
 | --- | --- |
 | `/api/processes` | 공정 코드와 이름 |
+| `/api/processes?view=lot_routes` | 공정 경로 전환 시각과 배선 층수 |
 | `/api/processes?view=overview` | 최근 24시간 집계에 쓰는 LOT 판정과 알람 스냅샷 한 건 |
 | `/api/processes?view=lots&limit=500` | 공정별 LOT 상태와 대표 검사, 증착의 경우 두께 추세도 포함 |
 | `/api/processes?view=equipment&process=wafer` | 웨이퍼 설비의 ID, 공정, 이름 |
@@ -45,6 +46,12 @@ const chartRows = data.items.toReversed();
 `view=overview`는 추가 인자를 받지 않는다. `items[0]`에 DB가 정한 집계 기준 시각 `as_of`, 시작 시각 `from_at`, 판정 완료 LOT 배열 `lots`, 해당 기간과 겹치는 `alarms`를 반환한다. 발생 후 해제되지 않은 알람은 집계 기간 전에 시작됐어도 포함된다.
 
 `lots`에는 `(from_at, as_of]`에 판정한 공정별 LOT의 `process`, `lot_id`, `status`, `decided_at`, `inspection`이 담긴다. `inspection`의 검사값과 측정 시각은 LOT 상세와 동일하다. LOT 통과율은 `passed / (passed + stopped)`로 표시한다.
+
+## LOT 경로 전환 시각
+
+`view=lot_routes`에는 이온주입과 층별 배선의 `first_lot_at`이 담긴다. 배선에는 `total_layers`도 반환된다. LOT 추적은 웨이퍼 제조 시작 시각과 각 전환 시각을 비교해 아직 측정 기록이 없는 예정 단계를 표시한다.
+
+[경로 조회 권한 마이그레이션](../supabase/migrations/20261230084607_lot_route_read_access.sql)은 운영 팀 확인 후 기존 경로 마이그레이션 다음에 적용한다. 서버 DB 역할에 전환 시각 열의 읽기 권한을 부여한다. 기존 측정값과 판정, 예약 작업, 경로 설정값은 유지된다. 설정 테이블이나 읽기 권한이 없는 환경에서는 응답에서 해당 경로가 빠진다.
 
 ## 배선 층과 LOT별 측정값
 
