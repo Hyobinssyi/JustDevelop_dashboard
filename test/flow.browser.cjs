@@ -34,6 +34,7 @@ async function open(t, hash, mode) {
     if (mode.fail || url.pathname !== "/api/processes") return route.fulfill({status: 503, json: {error: "database_unavailable"}});
     const view = url.searchParams.get("view"), process = url.searchParams.get("process");
     const items = view === "lots" ? (mode.lots ?? lots).filter(item => !process || item.process === process)
+      : view === "lot_routes" ? (mode.routes ?? [])
       : url.searchParams.has("lot_id") ? mode.evidence
       : [0, 30].map(s => ({run_id: "1", lot_id: "BAD", stage: "expose", elapsed_s: 30 - s, exposure_mj_cm2: 30 + s / 100}));
     return route.fulfill({json: {source: "supabase", items}});
@@ -123,7 +124,7 @@ test("금속 배선 화면은 층별 공정과 끊김의 같은 층 측정값을
   assert.match(await p.textContent(".flow-stop ol"), /CMP · 데이터 없음[\s\S]*구리 채우기 · 채움 전류 8\.0–8\.0 A/);
   assert.doesNotMatch(await p.textContent(".flow-stop ol"), /100/);
   const table = await p.textContent(".flow-table");
-  assert.match(table, /1층 · 포토[\s\S]+2층 · 포토[\s\S]+3층 · 포토[\s\S]*투입 전/);
+  assert.match(table, /1층 · 포토[\s\S]+2층 · 포토[\s\S]+3층 · 포토[\s\S]*미투입/);
 });
 
 test("이온주입 기록이 생기면 카드와 LOT 추적에 산화 다음 단계로 나타난다", async t => {
@@ -147,4 +148,39 @@ test("이온주입 기록이 생기면 카드와 LOT 추적에 산화 다음 단
     assert.equal(await p.locator('[data-lot="BAD"] .flow-step').evaluateAll(steps => new Set(steps.map(step => step.offsetTop)).size), 1, String(width));
     assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth), String(width));
   }
+});
+
+test("전환 후 초기 LOT는 포토 전부터 새 경로를 보이고 중지 뒤에는 미투입으로 표시한다", async t => {
+  const routes = [
+    {process:"metal",first_lot_at:"2026-12-23T09:10:00Z",total_layers:3},
+    {process:"implant",first_lot_at:"2026-12-23T09:25:00Z"}
+  ];
+  const old = [
+    row("wafer","OLD",0,"passed"), row("oxidation","OLD",5,"passed"),
+    row("photo","OLD",10,"passed"), row("etch","OLD",15,"passed"),
+    row("deposition","OLD",20,"passed"), row("cmp","OLD",25,"passed")
+  ];
+  const fresh = [
+    row("wafer","MID",15,"passed"), row("oxidation","MID",20,"running"),
+    row("wafer","BLOCKED",30,"passed"),
+    row("oxidation","BLOCKED",35,"stopped",{reasons:[reason],stopped_at:"2026-12-23T09:39:30Z"}),
+    row("wafer","NEW",40,"running")
+  ];
+  const p = await open(t, "#flow", {lots:[...fresh,...old],routes});
+  const stage = (name) => p.locator(".flow-table tbody tr").filter({has:p.getByRole("rowheader",{name,exact:true})});
+  await p.click('[data-lot="NEW"]');
+  assert.match(await stage("이온주입").innerText(), /투입 전/);
+  assert.match(await stage("1층 · 구리 채우기").innerText(), /투입 전/);
+  assert.match(await stage("3층 · 금속 배선").innerText(), /투입 전/);
+  await p.click('[data-lot="MID"]');
+  assert.equal(await stage("이온주입").count(), 0);
+  assert.match(await stage("3층 · 금속 배선").innerText(), /투입 전/);
+  await p.click('[data-lot="BLOCKED"]');
+  assert.match(await stage("3층 · 금속 배선").innerText(), /미투입/);
+  assert.match(await p.locator('[data-lot="BLOCKED"] .sr-only').allTextContents().then(values=>values.join()), /미투입/);
+  assert.doesNotMatch(await p.locator(".flow-table").innerText(), /투입 전/);
+  await p.click('[data-lot="OLD"]');
+  assert.equal(await stage("3층 · 금속 배선").count(), 0);
+  assert.match(await stage("CMP").innerText(), /통과/);
+  assert.match(await p.locator(".flow-grid h2").last().innerText(), /전 공정 통과/);
 });

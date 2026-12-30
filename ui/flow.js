@@ -43,6 +43,7 @@ const flowPage = (() => {
   let evidence = null;
   let evidenceRequest = 0;
   let request = 0;
+  let routeRules = [];
 
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const clock = (iso) => iso ? new Date(iso).toLocaleString("ko-KR",
@@ -54,24 +55,29 @@ const flowPage = (() => {
     `${fixed(r.value)} ${esc(r.unit)} · 한계 ${rule(r)}`;
 
   // 공정별 행을 LOT별로 묶는다. 웨이퍼 기록이 없는 이전 산화 시연 배치는 뺀다.
-  function group(rows, now = Date.now()) {
+  function group(rows, now = Date.now(), rules = []) {
     const map = new Map();
     const key = (id, layer) => `${layer ?? 0}:${id}`;
     for (const row of rows) {
       if (!map.has(row.lot_id)) map.set(row.lot_id, new Map());
       map.get(row.lot_id).set(key(row.process, row.layer_no), row);
     }
-    // 이온주입을 시작하기 전에 만든 LOT에는 이 단계를 표시하지 않는다.
-    const begun = [...map.values()].filter(jobs => jobs.has(key("implant")) && jobs.has(key("wafer")))
-      .map(jobs => Date.parse(jobs.get(key("wafer")).started_at));
-    const since = begun.length ? Math.min(...begun) : Infinity;
+    const starts = new Map(rules.map(rule => [rule.process, Date.parse(rule.first_lot_at)]));
+    const intended = (process, wafer) => Date.parse(wafer.started_at) >= starts.get(process);
+    const observedImplantStart = Math.min(...[...map.values()].filter(jobs =>
+      jobs.has(key("implant")) && jobs.has(key("wafer"))
+    ).map(jobs => Date.parse(jobs.get(key("wafer")).started_at)));
+    const expectedLayers = rules.find(rule => rule.process === "metal")?.total_layers;
     const tracked = [];
     for (const [id, jobs] of map) {
       const wafer = jobs.get(key("wafer"));
       if (!wafer) continue;
-      const total = [...jobs.values()].find(row => row.total_layers)?.total_layers || 0;
-      const skipped = [...jobs.values()].some(row => row.process === "photo") || Date.parse(wafer.started_at) < since;
-      const front = [...STEPS.slice(0, 2), ...(jobs.has(key("implant")) || !skipped ? [IMPLANT] : [])];
+      const total = [...jobs.values()].find(row => row.total_layers)?.total_layers ||
+        (intended("metal", wafer) && Number.isInteger(expectedLayers) && expectedLayers > 0 ? expectedLayers : 0);
+      const photoStarted = [...jobs.values()].some(row => row.process === "photo");
+      const implant = jobs.has(key("implant")) || (starts.has("implant") ? intended("implant", wafer) :
+        !photoStarted && Date.parse(wafer.started_at) >= observedImplantStart);
+      const front = [...STEPS.slice(0, 2), ...(implant ? [IMPLANT] : [])];
       const entries = total ? [
         ...front,
         ...Array.from({length: total}, (_, i) => LAYER.map(step => ({...step, layer: i + 1}))).flat()
@@ -82,6 +88,12 @@ const flowPage = (() => {
       const done = total ? latest.id === "metal" && latest.layer === total : latest.id === "cmp";
       const state = status !== "passed" ? status : done ? "done"
         : now - Date.parse(last_at) > WAIT_LIMIT ? "missed" : "waiting";
+      const latestIndex = route.indexOf(latest);
+      route.forEach((item, index) => {
+        if (item.row) return;
+        item.absence = index < latestIndex ? "기록 없음" :
+          ["stopped", "missed"].includes(state) ? "미투입" : "투입 전";
+      });
       tracked.push({id, route, latest, last: latest.id, total, state, started_at:wafer.started_at});
     }
     return tracked.sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at));
@@ -93,7 +105,7 @@ const flowPage = (() => {
   async function get(url) {
     const response = await fetch(url, {cache: "no-store", signal: AbortSignal.timeout(12000)});
     const data = await response.json();
-    if (!response.ok || data.source !== "supabase") throw new Error("unavailable");
+    if (!response.ok || data.source !== "supabase" || !Array.isArray(data.items)) throw new Error("unavailable");
     return data.items;
   }
 
@@ -102,7 +114,11 @@ const flowPage = (() => {
     if (!hosted) return render();
     try {
       const target = metalScreen() ? "metal" : step;
-      const [rows, history] = await Promise.all([get(URL), get(`/api/processes?view=history&process=${target}&limit=10`)]);
+      const [rows, history, rules] = await Promise.all([
+        get(URL),
+        get(`/api/processes?view=history&process=${target}&limit=10`),
+        get("/api/processes?view=lot_routes").catch(() => routeRules)
+      ]);
       if (mine !== request) return;
       // 상세 화면은 LOT 추적의 기본 조회 범위보다 오래된 검사를 선택할 수 있다.
       const linked = linkedLot;
@@ -112,7 +128,8 @@ const flowPage = (() => {
         if (linkedLot === linked) rows.push(...extra.filter(row => row.lot_id === linked));
       }
       items = rows;
-      lots = group(rows);
+      routeRules = rules.filter(rule => ["metal", "implant"].includes(rule.process) && Number.isFinite(Date.parse(rule.first_lot_at)));
+      lots = group(rows, Date.now(), routeRules);
       // 최근 작업 한 건의 장비 조건만 시간순으로 쓴다.
       condition = history.filter((row) => row.run_id === history[0].run_id && row.stage !== "measure").reverse();
       failed = false;
@@ -135,12 +152,12 @@ const flowPage = (() => {
   }
 
   function track(lot) {
-    const visible = lot.total && lot.latest.layer ? lot.route.filter(item => item.layer === lot.latest.layer) : lot.route;
-    return `<span class="flow-track">${visible.map(({name, row}) => {
+    const visible = lot.total ? lot.route.filter(item => item.layer === lot.latest.layer) : lot.route;
+    return `<span class="flow-track">${visible.map(({name, row, absence}) => {
       const status = row?.status;
       const mark = {passed: "✓", stopped: "✕", running: "●", hold: "?"}[status] || "";
       return `<span class="flow-step ${status || "none"}"><i aria-hidden="true">${mark}</i>${name}` +
-        `<span class="sr-only"> ${status ? STATUS[status][1] : "투입 전"}</span></span>`;
+        `<span class="sr-only"> ${status ? STATUS[status][1] : absence}</span></span>`;
     }).join("")}</span>`;
   }
 
@@ -148,7 +165,7 @@ const flowPage = (() => {
     if (!shown.length) return '<p class="ox-note">해당하는 LOT가 없습니다.</p>';
     return shown.map((lot) => `<button class="flow-lot" data-lot="${esc(lot.id)}" aria-pressed="${lot.id === picked}">
       <span class="flow-lot-head"><b>${esc(lot.id)}</b>${chip(lot.state)}</span>
-      <small class="ox-note">${clock(lot.started_at)} 시작 (한국 시간)${lot.total ? " · " + layerName(lot.latest.layer, lot.total) : ""}</small>${track(lot)}</button>`).join("");
+      <small class="ox-note">${clock(lot.started_at)} 시작 (한국 시간)${lot.total ? " · " + (lot.latest.layer ? layerName(lot.latest.layer, lot.total) : `배선 ${lot.total}층 예정`) : ""}</small>${track(lot)}</button>`).join("");
   }
 
   function lotDetail() {
@@ -159,11 +176,11 @@ const flowPage = (() => {
     const why = lot.state === "stopped" ? `<div class="flow-stop"><b>${where}${lot.latest.name} 공정에서 중지</b>
       <span>${clock(stop.stopped_at)} · 이후 공정에는 투입하지 않습니다.</span>
       <ul>${(stop.reasons || []).map((r) => `<li>${reason(r)}</li>`).join("") || "<li>통과한 웨이퍼가 3장보다 적습니다.</li>"}</ul></div>` : "";
-    return `<h2>${esc(lot.id)} ${chip(lot.state)}</h2>${lot.total ? `<p class="ox-note">현재 ${layerName(lot.latest.layer, lot.total)}</p>` : ""}${why}<div class="flow-scroll" tabindex="0"><table class="flow-table">
-      <thead><tr><th>공정</th><th>설비</th><th>시작</th><th>상태</th><th>측정 결과</th></tr></thead><tbody>${lot.route.map(({id, name, layer, row}) => {
+    return `<h2>${esc(lot.id)} ${chip(lot.state)}</h2>${lot.total ? `<p class="ox-note">${lot.latest.layer ? "현재 " + layerName(lot.latest.layer, lot.total) : `배선 ${lot.total}층 경로`}</p>` : ""}${why}<div class="flow-scroll" tabindex="0"><table class="flow-table">
+      <thead><tr><th>공정</th><th>설비</th><th>시작</th><th>상태</th><th>측정 결과</th></tr></thead><tbody>${lot.route.map(({id, name, layer, row, absence}) => {
         const title = layer ? `${layer}층 · ${name}` : name;
         return row ? `<tr><th scope="row">${title}</th><td>${esc(row.equipment_id)}</td><td>${clock(row.started_at)}</td><td>${chip(row.status)}</td><td>${result(id, row)}</td></tr>`
-          : `<tr class="flow-none"><th scope="row">${title}</th><td>—</td><td>—</td><td>투입 전</td><td>—</td></tr>`;
+          : `<tr class="flow-none"><th scope="row">${title}</th><td>—</td><td>—</td><td>${absence}</td><td>—</td></tr>`;
       }).join("")}</tbody></table></div>${openEvidence(lot)}`;
   }
 
