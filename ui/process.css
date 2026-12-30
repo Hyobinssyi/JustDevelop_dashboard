@@ -4,15 +4,16 @@ main[data-view=oxidation] { --process: #5ae2c6; }
 main[data-view=photo] { --process: #c09bff; }
 main[data-view=etch] { --process: #77baff; }
 main[data-view=deposition] { --process: #ffb675; }
+main[data-view=metal] { --process: #ff9e83; }
 main:has(> #pattern-view:not([hidden])) > :not(.headline, #pattern-view) { display: none !important; }
-main.monitoring .headline { gap: 14px; align-items: center; min-height: 50px; }
+main.monitoring .headline { gap: 14px; align-items: center; min-height: 50px; flex-wrap: wrap; }
 main.monitoring .headline .title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .process-tabs, #process-controls, .process-select, .process-steps,
 .process-stats h3, .process-verdict > div { display: flex; align-items: center; }
 .process-tabs { gap: 5px; margin-right: auto; white-space: nowrap; flex-wrap: wrap; }
 .process-tabs a {
-  gap: 10px; height: 45px; padding: 0 17px; border-radius: 11px; color: #a5a4bf;
-  font-size: 18px; font-weight: 600; border: 1px solid transparent;
+  gap: 8px; height: 44px; padding: 0 13px; border-radius: 11px; color: #a5a4bf;
+  font-size: 17px; font-weight: 600; border: 1px solid transparent;
 }
 .process-tabs b { color: #9190a7; font-size: 14px; font-weight: 650; letter-spacing: .015em; }
 .process-tabs a:hover { background: var(--hover); color: white; }
@@ -30,6 +31,7 @@ main.monitoring .headline .title { position: absolute; width: 1px; height: 1px; 
   font-weight: 520; font-size: 14px; color: #e1dff2;
 }
 .process-select span { overflow: hidden; text-overflow: ellipsis; max-width: 185px; white-space: nowrap; }
+main[data-view=metal] .process-select:last-child span { max-width: 265px; }
 .process-select > svg:last-child { color: var(--muted); }
 .process-select:focus-within, .process-select:hover { border-color: var(--process); }
 .process-select select { position: absolute; inset: 0; width: 100%; opacity: 0; font: inherit; cursor: pointer; }
@@ -80,9 +82,21 @@ main.monitoring #records td { height: 47px; font-size: 14px; }
 #latest-inspection { margin: 15px 0; }
 #latest-inspection summary { color: #c4bfdc; width: fit-content; cursor: pointer; font-size: 14px; }
 #latest-inspection summary:hover { color: var(--ink); }
-@media (max-width: 1390px) {
-  .process-tabs a { padding: 0 11px; font-size: 16px; gap: 7px; }
+@media (max-width: 1550px) {
+  .process-tabs a { padding: 0 9px; font-size: 15px; gap: 6px; }
   .process-select { font-size: 13px; gap: 6px; padding: 0 9px; }
+  main.monitoring .actions { gap: 10px; }
+}
+@media (min-width: 1331px) and (max-width: 1390px) {
+  .process-tabs { gap: 2px; }
+  .process-tabs a { padding: 0 7px; }
+  main.monitoring .headline { gap: 10px; }
+}
+@media (max-width: 1330px) {
+  main.monitoring .headline:has(#process-controls:not(:empty)) .process-tabs { width: 100%; }
+  main.monitoring .actions { margin-left: auto; }
+  #process-controls:not(:empty)::after { display: none; }
+  main.monitoring .headline { gap: 10px; }
 }
 @media (max-width: 1300px) {
   .process-stat, .process-verdict { padding: 14px; }
@@ -93,11 +107,9 @@ main.monitoring #records td { height: 47px; font-size: 14px; }
   .process-spark { width: 30%; }
 }
 @media (max-width: 1200px) {
-  main.monitoring .headline { flex-wrap: wrap; gap: 10px; }
   .process-tabs { gap: 2px; }
   .process-tabs a { font-size: 15px; padding: 0 8px; }
   .process-tabs b { font-size: 12px; }
-  main.monitoring .actions { gap: 10px; }
   .process-select span { max-width: 125px; }
   .process-stat strong { font-size: 23px; }
   .process-stat strong small { font-size: 13px; }
@@ -107,9 +119,6 @@ main.monitoring #records td { height: 47px; font-size: 14px; }
   .process-stats { grid-template-columns: minmax(0,1fr); }
   .process-verdict { min-height: 0; }
   .process-stat > small { max-width: 66%; }
-  main.monitoring .headline:has(#process-controls:not(:empty)) .process-tabs { width: 100%; }
-  main.monitoring .actions { margin-left: auto; }
-  #process-controls:not(:empty)::after { display: none; }
   .process-select span { max-width: 180px; }
 }
 @media (max-width: 900px) {
@@ -118,7 +127,8 @@ main.monitoring #records td { height: 47px; font-size: 14px; }
 @media (max-width: 720px) {
   main.monitoring .headline { align-items: center; flex-direction: row; }
   .process-tabs { width: 100%; justify-content: space-between; }
-  .process-tabs a { justify-content: center; height: 40px; padding: 0 10px; flex-grow: 1; }
+  .process-tabs a { justify-content: center; height: 47px; padding: 0 5px; flex-grow: 1; flex-direction: column; gap: 1px; font-size: 14px; }
+  .process-tabs b { font-size: 11px; }
   .process-metrics { gap: 7px; }
   .process-stat { min-height: 100px; padding: 12px 10px; }
   .process-stat h3 { font-size: 13px; gap: 5px; }
@@ -128,12 +138,22 @@ main.monitoring #records td { height: 47px; font-size: 14px; }
   .process-select span { max-width: 145px; }
   .process-steps { font-size: 13px; }
 }
+@media (min-width: 541px) and (max-width: 600px) {
+  main[data-view=metal] .actions { width: 100%; justify-content: space-between; }
+  main[data-view=metal] #process-controls { width: 100%; }
+  main[data-view=metal] .process-select:last-child { flex-grow: 1; }
+}
 @media (max-width: 540px) {
   #process-controls { width: 100%; gap: 8px; }
   .process-select { flex-grow: 1; }
   .process-select span { max-width: none; }
-  .process-tabs a { font-size: clamp(12px,3.35vw,15px); gap: 4px; padding: 0 4px; }
-  .process-tabs b { font-size: 11px; }
+  main[data-view=metal] .process-select { font-size: 12px; gap: 3px; padding-inline: 6px; }
+  main[data-view=metal] .process-select:first-child { flex: none; }
+  main[data-view=metal] .process-select:last-child { flex: 1; }
+  main[data-view=metal] .process-select:last-child > svg:first-child { display: none; }
+  main[data-view=metal] .process-select:last-child span { text-align: center; white-space: normal; line-height: 1.2; }
+  main[data-view=metal] .process-select svg { flex-shrink: 0; }
+  .process-tabs a { font-size: clamp(12px,2.85vw,14px); padding: 0 2px; }
   .process-stat { display: flex; flex-direction: column; padding: 11px 7px; border-radius: 11px; }
   .process-stat h3 { font-size: clamp(11px,2.9vw,13px); }
   .process-stat h3 svg { display: none; }
@@ -148,11 +168,13 @@ main.monitoring #records td { height: 47px; font-size: 14px; }
   main.monitoring #records td { height: 44px; font-size: 12px; }
 }
 @media (max-width: 440px) {
-  .process-tabs a { flex-direction: column; height: 50px; gap: 1px; }
+  .process-tabs { display: grid; grid-template-columns: repeat(12, minmax(0,1fr)); }
+  .process-tabs a { grid-column: span 3; flex-direction: row; height: 34px; gap: 4px; }
+  .process-tabs a:nth-child(n+5) { grid-column: span 4; }
   .process-tabs b { font-size: 10px; }
 }
 @media (max-width: 365px) {
-  .process-tabs a { padding-inline: 2px; }
+  .process-tabs a { height: 41px; flex-direction: column; gap: 1px; }
   .process-tabs b { font-size: 10px; }
   .process-select { padding-inline: 7px; }
   .process-steps svg { width: 12px; }

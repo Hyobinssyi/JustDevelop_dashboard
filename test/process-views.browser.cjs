@@ -35,7 +35,8 @@ test("과거 검사 선택과 새로고침 후에도 웨이퍼 맵과 표의 선
   assert.equal(await p.textContent(".wm-id"), latest);
   await p.click('[data-pref="normal"]');
   assert.equal(await p.getAttribute('[data-pref="normal"]', "aria-pressed"), "false");
-  assert.equal(await p.locator(".process-tabs a").count(), 7);
+  assert.deepEqual(await p.locator(".process-tabs a").allTextContents(),
+    ["01웨이퍼 제조", "02산화", "03이온주입", "04포토", "05식각", "06증착", "07금속 배선"]);
   await p.click('.process-tabs [href="#oxidation"]');
   await p.waitForSelector(".ox-map");
   await p.goBack();
@@ -238,4 +239,85 @@ test("이온주입은 기록이 없으면 시연을 제공하고 항목 전환, 
   await p.clock.fastForward(30010);
   await refreshed;
   assert.equal(await metric.inputValue(), "implant_depth_nm");
+});
+
+test("금속 배선은 층별로 항목·목표선·허용 기준을 바꾸고 필터와 CSV, 갱신 상태를 유지한다", async t => {
+  const p = await setup(t);
+  const {lots, history} = require("../ui/metal").demo(Date.parse(measured_at));
+  const last = lots.at(-1);
+  const layer = p.getByLabel("LOT 선택", {exact:true});
+  const metric = p.getByLabel("추이 항목", {exact:true});
+  const pending = {...last, lot_id:"NEW", started_at:measured_at, status:"running", inspection:null, inspections:null};
+  let fail = false;
+  await p.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (!url.pathname.startsWith("/api/")) return route.fulfill({path:path.join("dist", url.pathname)});
+    if (fail) return route.fulfill({status:503,json:{error:"database_unavailable"}});
+    const items = url.searchParams.get("view") === "lots" ? [pending,...lots] : history;
+    return route.fulfill({json:{source:"supabase",items}});
+  });
+  await p.goto("https://dashboard.test/index.html#metal");
+  await p.waitForSelector(".trend-band");
+  assert.equal(await p.title(), "금속 배선 · FabScope");
+  assert.equal(await layer.inputValue(), last.lot_id + ":" + last.layer_no);
+  assert.equal(await metric.inputValue(), "wiring_resistance_ohm");
+  assert.match(await p.innerText(".trend-stats"), /10\.0[\s\S]*8 – 12/);
+  await p.click('[data-range="10"]');
+  await p.click(".trend-expand");
+  await p.waitForSelector(".trend-large");
+  await p.keyboard.press("Escape");
+  await p.click('[data-metal-metric="open_count"]');
+  await p.click('.pattern-log [data-state="danger"]');
+  await p.waitForSelector(".metal-checks ol");
+  assert.equal(await metric.inputValue(), "open_count");
+  assert.equal(await p.locator(".pattern-log tbody tr").count(), 2);
+  assert.match(await p.innerText(".trend-stats"), /허용 기준\s*0건/);
+  assert.match(await p.innerText(".process-verdict"), /끊김 위험 · LOT 중지[\s\S]*0건 허용/);
+  assert.equal(await p.locator(".trend-band").count(), 0);
+  assert.match(await p.textContent(".pattern-section"), /끊김 예시/);
+  const [file] = await Promise.all([p.waitForEvent("download"), p.click(".pattern-csv")]);
+  const csv = await readFile(await file.path(), "utf8");
+  assert.match(file.suggestedFilename(), /금속 배선_끊김/);
+  assert.match(csv, /구리 채움 전류 \(A\),끊김 \(건\),허용량 대비 \(건\)/);
+  assert.match(csv, /DEMO-M02 · 2층 \/ 전체 3층,[\d.]+,1,1,위험,중지/);
+  assert.equal(csv.trim().split("\r\n").length, 3);
+  const stopped = await layer.inputValue();
+  await metric.selectOption("wiring_resistance_ohm");
+  assert.equal(await layer.inputValue(), stopped);
+  assert.match(await p.innerText(".process-verdict"), /배선 저항 정상 · LOT 중지[\s\S]*끊김 1건/);
+  await layer.selectOption("DEMO-M02:1");
+  assert.ok(await p.isHidden(".metal-checks"));
+  await metric.selectOption("short_count");
+  await p.click('.pattern-log [data-state="danger"]');
+  assert.match(await p.textContent(".pattern-section"), /붙음 예시/);
+  assert.ok(await p.isHidden(".metal-checks"));
+  const selected = await layer.inputValue();
+  const refreshed = p.waitForResponse(r => r.url().includes("view=lots"));
+  await p.clock.fastForward(30010);
+  await refreshed;
+  fail = true;
+  await p.click("#refresh");
+  await p.waitForSelector(".pattern-notice button");
+  assert.equal(await layer.inputValue(), selected);
+  fail = false;
+  await p.click(".pattern-notice button");
+  await p.waitForSelector(".simulation[data-state=online]");
+  assert.equal(await metric.inputValue(), "short_count");
+  assert.equal(await layer.inputValue(), selected);
+  await p.click('.pattern-log [data-state="pending"]');
+  assert.match(await p.innerText(".process-verdict"), /판정 대기/);
+  assert.equal(await layer.inputValue(), "NEW:2");
+  for (const width of [320,390,460,768,1024,1366,1500]) {
+    await p.setViewportSize({width, height:860});
+    assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth), String(width));
+  }
+});
+
+test("파일로 연 금속 배선 시연에서도 같은 층의 끊김과 점검 후보를 확인한다", async t => {
+  const p = await setup(t);
+  await p.goto(pathToFileURL(path.resolve("dist/index.html")).href + "#metal");
+  await p.getByLabel("LOT 선택", {exact:true}).selectOption("DEMO-M02:2");
+  assert.match(await p.innerText(".pattern-notice"), /시연 전용/);
+  assert.match(await p.innerText(".metal-checks"), /2층 끊김 점검 후보/);
+  assert.equal(await p.locator(".process-verdict button").count(), 0);
 });

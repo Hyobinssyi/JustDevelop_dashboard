@@ -94,7 +94,7 @@ window.FabTrend = (() => {
     };
     const stats = [];
     if (sampleUnit) {
-      if (targetSet) stats.push(["목표", fmt(target)]);
+      if (targetSet) stats.push(unit === "건" && target === 0 ? ["허용 기준", "0건"] : ["목표", fmt(target)]);
       if (normal) stats.push(["정상 범위", normal.join(" – ")]);
       stats.push(["검사 시각", fmtTime(end - 1)]);
     } else if (valid.length) {
@@ -187,8 +187,11 @@ window.FabTrend = (() => {
     if (finite(target) && pref.goal) scale.push(target);
     if (normal && pref.normal) scale.push(...normal);
     const min = Math.min(...scale), max = Math.max(...scale);
-    const gap = Math.max((max - min) * .10, 10 ** -digits);
-    const upper = max + gap, lower = min - gap;
+    // 0건 허용 검사는 음수 눈금이 없고, 전부 0건이어도 1건 눈금까지 보이게 한다.
+    const zeroCount = unit === "건" && target === 0;
+    const gap = Math.max((max - min) * .10, zeroCount ? .1 : 10 ** -digits);
+    const upper = (zeroCount ? Math.max(1, max) : max) + gap;
+    const lower = zeroCount ? -upper * .08 : min - gap;
     const top = 14, bottom = h - 33, left = 9;
     const tagWidth = Math.max(sampleUnit && w > 500 ? 66 : 52, ...scale.map(v => fmt(v).length * 7 + 14));
     const right = w - tagWidth - 4, tx = right - 13, n = points.length - 1;
@@ -215,7 +218,7 @@ window.FabTrend = (() => {
       if (sampleUnit) {
         const i = Math.round(n * fraction);
         xx = x(i);
-        const suffix = sampleUnit === "LOT" ? " LOT" : escape(sampleUnit);
+        const suffix = sampleUnit === "LOT" ? " LOT" : sampleUnit === "검사" ? "회" : escape(sampleUnit);
         text = i === n ? (isLatest ? "최근" : "선택") : (n - i) + suffix + " 전";
       } else {
         const at = new Date(dates[0] + elapsed * fraction);
@@ -289,7 +292,7 @@ window.FabTrend = (() => {
       const stamp = !finite(+at) ? "—" : sampleUnit ? ProcessUI.stamp(at) + " KST"
         : `${date(at).slice(5)} · ${fmtTime(start + index)}`;
       tip.innerHTML = `${stamp}
-        <b>${fmt(value)} ${escape(unit)}</b>${pref.average && finite(avg) ? `MA ${windowSize}　${fmt(avg)}` : ""}
+        <b>${fmt(value)} ${escape(unit)}</b>${pref.average && finite(avg) ? `MA ${windowSize}　${zeroCount ? avg.toFixed(1) : fmt(avg)}` : ""}
         ${reason ? `<span class="trend-signal-reason">이상 징후 · ${escape(reason)}</span>` : ""}`;
       tip.hidden = false;
       tip.style.top = reason && y(value) < h / 2 ? Math.max(0, h - tip.offsetHeight - 4) + "px" : "";

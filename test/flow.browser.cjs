@@ -113,6 +113,10 @@ test("금속 배선 화면은 층별 공정과 끊김의 같은 층 측정값을
     {lot_id:"BAD", equipment_id:"CU-01", run_id:"R1", layer_no:1, copper_current_a:100}
   ];
   const p = await open(t, "#metal", {lots: layered, evidence});
+  await p.waitForSelector(".metal-checks ol");
+  assert.match(await p.innerText(".metal-checks"), /2층 끊김 점검 후보[\s\S]*채움 전류 8\.0–8\.0 A/);
+  assert.doesNotMatch(await p.innerText(".metal-checks"), /100/);
+  await p.click(".process-verdict button");
   await p.waitForSelector(".flow-stop ol");
   assert.match(await p.textContent(".flow-lot"), /2층 \/ 전체 3층/);
   assert.match(await p.textContent(".flow-stop"), /2층 · 금속 배선 공정에서 중지/);

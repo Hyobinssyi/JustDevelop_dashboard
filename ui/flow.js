@@ -16,7 +16,7 @@ const flowPage = (() => {
   const FILL = {id: "metal_fill", name: "구리 채우기"};
   const BACK = [...STEPS.slice(2), METAL];
   const LAYER = [...STEPS.slice(2, 5), FILL, STEPS[5], METAL];
-  const screen = () => ["#flow", "#metal"].includes(location.hash);
+  const screen = () => location.hash === "#flow";
   const metalScreen = () => location.hash === "#metal";
   const METRIC = {thickness_um: "기판 두께", ttv_um: "두께 편차", furnace_temp_c: "확산로 온도",
     oxide_thickness_nm: "산화막 두께", nonuniformity_pct: "비균일도", cd_nm: "선폭", etch_depth_nm: "식각 깊이",
@@ -186,7 +186,7 @@ const flowPage = (() => {
     try {
       const rows = await get(`/api/processes?view=history&lot_id=${encodeURIComponent(lot.id)}&limit=500`);
       if (mine !== evidenceRequest || picked !== lot.id) return;
-      evidence.rows = rows.filter(item => item.layer_no === lot.latest.layer);
+      evidence.rows = rows;
     } catch {
       if (mine !== evidenceRequest || picked !== lot.id) return;
       evidence.failed = true;
@@ -200,7 +200,13 @@ const flowPage = (() => {
     if (!rows) return `<p class="ox-note" role="status">${evidence?.lot === lot.id && evidence.failed
       ? '같은 층의 앞 공정 측정값을 불러오지 못했습니다. <button class="btn" data-evidence>다시 시도</button>'
       : "같은 층의 앞 공정 측정값을 불러오는 중입니다."}</p>`;
-    return `<section class="flow-stop"><b>${lot.latest.layer}층 끊김 점검 후보</b>
+    return `<section class="flow-stop">${evidenceList(rows, lot.id, lot.latest.layer)}</section>`;
+  }
+
+  // LOT 추적과 금속 배선에서 같은 층의 기록만 동일한 순서로 보여 준다.
+  function evidenceList(history, lotId, layer) {
+    const rows = history.filter(item => item.lot_id === lotId && item.layer_no === layer);
+    return `<b>${esc(layer)}층 끊김 점검 후보</b>
       <span>같은 층의 앞 공정을 역순으로 확인합니다. 측정 기록만으로 원인을 확정할 수 없습니다.</span>
       <ol>${evidenceSteps.map(info => {
         const signals = rows.filter(row => row.equipment_id === info.equipment && Number.isFinite(row[info.key]));
@@ -210,7 +216,7 @@ const flowPage = (() => {
         if (values.length) fragments.push(`${info.signal} ${fixed(Math.min(...values))}–${fixed(Math.max(...values))} ${info.unit}`);
         if (inspected) fragments.push(`${METRIC[info.metric]} ${fixed(inspected[info.metric])} nm`);
         return `<li>${info.title} · ${fragments.join(" · ") || "데이터 없음"}</li>`;
-      }).join("")}</ol></section>`;
+      }).join("")}</ol>`;
   }
 
   // points: {value, level?, title}. range가 있으면 정상 구간과 주의 한계를 함께 그린다.
@@ -242,7 +248,6 @@ const flowPage = (() => {
   }
 
   function processView() {
-    if (metalScreen()) return metalView();
     const info = BACK.find(({id}) => id === step) || BACK[0];
     const rows = (items || []).filter((row) => row.process === info.id);
     const latestMetric = rows.find(row => Number.isFinite(row.inspection?.value))?.inspection.metric;
@@ -264,21 +269,6 @@ const flowPage = (() => {
       <p class="ox-note">초록 띠는 현재 기준의 정상 범위, 점선은 주의 한계입니다. 이전 검사는 검사 당시 기준으로 판정했습니다. ▲ 주의, ◆ 위험. ${info.condition}은 원인을 찾기 위한 기록이라 판정하지 않습니다.</p>`;
   }
 
-  function metalView() {
-    const rows = (items || []).filter(row => row.process === "metal").slice(0, 24).reverse();
-    const metrics = ["wiring_resistance_ohm", "open_count", "short_count"];
-    return `<h2>${icon("trend", 19)}금속 배선 검사 추이</h2>
-      <p class="ox-note">끊김과 붙음은 1건부터 위험입니다. 배선 저항은 저장된 시연 기준을 따릅니다.</p>
-      <div class="flow-charts">${metrics.map(metric => {
-        const points = rows.flatMap(row => {
-          const measured = row.inspections?.find(i => i.metric === metric);
-          return Number.isFinite(measured?.value) ? [{value:measured.value, level:measured.level,
-            label:clock(measured.measured_at), title:`${row.lot_id} · ${layerName(row.layer_no, row.total_layers)}`}] : [];
-        });
-        return `<div><h3>${METRIC[metric]}</h3>${chart(METRIC[metric], points, metric.endsWith("_count") ? "건" : "Ω")}</div>`;
-      }).join("")}</div>`;
-  }
-
   function render() {
     // 설비 관리와 #custom-view를 함께 쓰므로 이전 화면의 응답은 표시하지 않는다.
     if (!root || !screen()) return;
@@ -293,7 +283,7 @@ const flowPage = (() => {
     }
     const focus = document.activeElement?.closest?.("#custom-view button")?.dataset;
     const top = root.querySelector(".flow-list")?.scrollTop ?? 0;
-    const visible = lots.filter(lot => matches(lot) && (!metalScreen() || lot.total));
+    const visible = lots.filter(matches);
     if (linkedLot) {
       const index = visible.findIndex(lot => lot.id === linkedLot);
       if (index > 0) visible.unshift(...visible.splice(index, 1));
@@ -371,11 +361,6 @@ const flowPage = (() => {
       });
 
     }
-    if (metalScreen()) {
-      step = "metal";
-      linkedLot = null;
-      filter = "all";
-    }
     render();
     load();
   }
@@ -405,6 +390,6 @@ const flowPage = (() => {
     });
   }
 
-  return {title: "LOT 추적", open, openLot, cards, group, refresh: load};
+  return {title: "LOT 추적", open, openLot, cards, group, evidenceList, refresh: load};
 })();
 if (typeof module !== "undefined") module.exports = flowPage;
