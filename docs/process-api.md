@@ -45,7 +45,9 @@ const chartRows = data.items.toReversed();
 
 `view=overview`는 추가 인자를 받지 않는다. `items[0]`에 DB가 정한 집계 기준 시각 `as_of`, 시작 시각 `from_at`, 판정 완료 LOT 배열 `lots`, 해당 기간과 겹치는 `alarms`를 반환한다. 발생 후 해제되지 않은 알람은 집계 기간 전에 시작됐어도 포함된다.
 
-`lots`에는 `(from_at, as_of]`에 판정한 공정별 LOT의 `process`, `lot_id`, `status`, `decided_at`, `inspection`이 담긴다. `inspection`의 검사값과 측정 시각은 LOT 상세와 동일하다. LOT 통과율은 `passed / (passed + stopped)`로 표시한다.
+`lots`에는 `(from_at, as_of]`에 판정한 공정별 LOT의 `process`, `lot_id`, `status`, `decided_at`, `inspection`이 담긴다. `inspection`의 검사값과 측정 시각은 LOT 상세와 동일하다. 공정 판정 통과율은 이 판정들의 `passed / (passed + stopped)`이며 LOT 한 개가 공정마다 한 건씩 집계된다.
+
+LOT 완주율은 같은 `lots`에서 LOT 한 개를 한 번만 세어 `완주 / (완주 + 중지)`로 계산한다. 금속 배선의 마지막 층을 통과하면 완주이고, `layer_no`가 없는 이전 LOT는 CMP를 통과하면 완주다. 어느 쪽도 아닌 진행 중 LOT는 제외하며, 끝난 LOT가 없으면 0%가 아니라 판정 대기로 표시한다.
 
 ## LOT 경로 전환 시각
 

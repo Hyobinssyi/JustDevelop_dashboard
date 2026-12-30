@@ -4,7 +4,7 @@
 
 | 메뉴 | 주소 | 현재 데이터 | 후속 작업 |
 | --- | --- | --- | --- |
-| 종합 현황 | `#overview` | 공정별 LOT 통과율·최신 검사값 | [공통 API의 종합현황 스냅샷](process-api.md#종합현황-스냅샷) |
+| 종합 현황 | `#overview` | LOT 완주율·공정 판정 통과율·최신 검사값 | [공통 API의 종합현황 스냅샷](process-api.md#종합현황-스냅샷) |
 | 웨이퍼 제조 | `#wafer` | [DB 웨이퍼 데이터](wafer-quality.md), 파일로 직접 열면 [예시](../ui/wafer-data.js) | [#8](https://github.com/Hyobinssyi/JustDevelop_dashboard/issues/8) |
 | 산화 | `#oxidation` | [DB 산화 데이터](oxidation.md), 파일로 직접 열면 건식 예시 | [#12](https://github.com/Hyobinssyi/JustDevelop_dashboard/issues/12) |
 | 이온주입 | `#implant` | [면저항과 주입 깊이](lot-flow.md#이온주입-38). 기록이 없거나 파일로 직접 열면 시연 데이터 | — |

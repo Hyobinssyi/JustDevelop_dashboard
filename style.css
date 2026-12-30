@@ -368,6 +368,9 @@ dialog::backdrop { background: #050511b8; backdrop-filter:blur(5px); }
 #process-detail { display: grid; gap: 16px; margin-top: 16px; }
 #overview-processes { display: grid; gap: 16px; grid-template-columns: repeat(3,minmax(0,1fr)); margin-bottom: 18px; }
 #overview-processes > div { min-width: 0; }
+.summary:has(> :nth-child(4)) { grid-template-columns: repeat(4,minmax(0,1fr)); }
+@media (max-width: 1120px) { .summary:has(> :nth-child(4)) { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 540px) { .summary:has(> :nth-child(4)) .comparison:not(.counts) { font-size: 11px; } }
 @media (max-width: 1120px) { #overview-processes { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 740px) { #overview-processes { grid-template-columns: 1fr; gap: 12px; } }
 

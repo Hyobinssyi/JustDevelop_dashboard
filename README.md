@@ -1,6 +1,6 @@
 # JustDevelop_dashboard
 
-FabScope는 6개 반도체 공정을 연결한 LOT 시뮬레이션의 검사값, 통과율, 알람을 보여 줍니다. 브라우저는 `GET /api/processes?view=overview`를 호출하며, DB 비밀번호는 Vercel 서버에서만 사용합니다.
+FabScope는 6개 반도체 공정을 연결한 LOT 시뮬레이션의 검사값, 완주율, 알람을 보여 줍니다. 브라우저는 `GET /api/processes?view=overview`를 호출하며, DB 비밀번호는 Vercel 서버에서만 사용합니다.
 
 [운영 화면](https://justdevelop-dashboard.vercel.app) · [Vercel 프로젝트](https://vercel.com/hyobinssyi/justdevelop-dashboard)
 

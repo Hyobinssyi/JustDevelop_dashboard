@@ -69,8 +69,9 @@ const lineName = id => `LINE ${pad(id)}`;
 const badge = level => `<span class="badge ${styles[level]}"><b class="dot"></b>${names[level]}</span>`;
 const levelClass = level => level ? `highlight ${styles[level]}` : "";
 const overviewColumns = [
-  {key:"passRate", label:"LOT 통과율", unit:"%", changeUnit:"%p", icon:"trend", higherIsBetter:true},
-  {key:"decided", label:"판정 완료 LOT", unit:"건", digits:0, icon:"chip"},
+  {key:"completionRate", label:"LOT 완주율", unit:"%", changeUnit:"%p", icon:"layers", higherIsBetter:true},
+  {key:"passRate", label:"공정 판정 통과율", unit:"%", changeUnit:"%p", icon:"trend", higherIsBetter:true},
+  {key:"decided", label:"공정 판정 건수", unit:"건", digits:0, icon:"chip"},
   {key:"alarms", label:"활성 알람", unit:"건", digits:0, icon:"ring", bars:true}
 ];
 const pages = new Map([["#wafer", waferPage], ["#oxidation", oxidationPage]]);
@@ -131,6 +132,13 @@ function renderFeedback() {
   for (const selector of ["#process-alert", "#process-view"]) $(selector).hidden = empty || page !== waferPage;
 }
 
+// LOT의 최종 결과. 배선 층이 없는 예전 LOT는 CMP가 마지막 공정이다.
+function lotOutcome({process, status, layer_no}) {
+  if (status === "stopped") return "stopped";
+  const last = process === "metal" || (process === "cmp" && layer_no == null);
+  return status === "passed" && last ? "completed" : null;
+}
+
 function applyOverview(data) {
   const snapshot = data?.items?.[0];
   const from = Date.parse(snapshot?.from_at);
@@ -152,10 +160,14 @@ function applyOverview(data) {
   const totalsAt = at => {
     const decided = lots.filter(lot => lot.at <= at);
     const passed = decided.filter(lot => lot.status === "passed").length;
+    // 공정마다 한 건씩 있는 판정과 달리 LOT는 끝난 결과로 한 번만 센다.
+    const outcomes = new Map(decided.map(lot => [lot.lot_id, lotOutcome(lot)]).filter(([, outcome]) => outcome));
+    const completed = [...outcomes.values()].filter(outcome => outcome === "completed").length;
     const active = alarmEvents.filter(alarm => alarm.at <= at && (!alarm.end || at < alarm.end));
     const counts = [0, 0, 0, 0];
     for (const alarm of active) counts[alarm.level]++;
-    return {at:new Date(at), decided:decided.length,
+    return {at:new Date(at), decided:decided.length, passed, completed, finished:outcomes.size,
+      completionRate:outcomes.size ? completed / outcomes.size * 100 : null,
       passRate:decided.length ? passed / decided.length * 100 : null, alarms:active.length, counts};
   };
 
@@ -204,7 +216,7 @@ function renderDashboard() {
 // 라인 통계와 검사기의 5점 측정은 서로 다른 단위와 갱신 주기를 갖는다.
 // 맵을 따로 로드해 검사기 응답이 느리거나 비어 있어도 라인 차트를 사용할 수 있다.
 let mapRequest;
-let overviewMetric = "passRate";
+let overviewMetric = "completionRate";
 async function showLatestMap(container) {
   const message = text => {
     container.innerHTML = `<div class="analysis-side map-message"><a href="#wafer">${text} ${icon("next")}</a></div>`;
@@ -369,12 +381,13 @@ function metricCard(column, rows, index) {
   const values = rows.map(row => row[key]);
   const current = rows.at(-1);
   const alarms = key === "alarms";
-  const detail = key === "passRate" ? `최근 24시간 · 판정 완료 LOT ${current.decided}건` : alarms ? `
+  const detail = key === "completionRate" ? (current.finished ? `24시간 · 완주 ${current.completed} / ${current.finished} LOT` : "판정 대기") :
+    key === "passRate" ? (current.decided ? `24시간 · 통과 ${current.passed} / ${current.decided}건` : "판정 대기") : alarms ? `
     <span class="danger"><b class="dot"></b>위험 <strong id="danger-count">${current.counts[2]}</strong></span>
     <span class="warning"><b class="dot"></b>주의 <strong id="warning-count">${current.counts[1]}</strong></span>` :
     comparison(column, values);
   const choose = !page && !historyView;
-  return `<article class="card ${alarms ? "alarms" : ["blue", "teal", "purple"][index]}">
+  return `<article class="card ${alarms ? "alarms" : ["blue", "teal", "purple"][index % 3]}">
     ${choose ? `<button class="pick-trend" data-series="${key}" aria-label="${label} 추이 보기" aria-pressed="${key === overviewMetric}">${icon("next", 16)}</button>` : ""}
     <h2><i>${icon(column.icon, 21)}</i>${label}</h2>
     <p class="metric"><strong id="${alarms ? "alarms-count" : key}">${decimal(values.at(-1), digits)}</strong> ${unit}</p>
@@ -407,7 +420,7 @@ let historyView = false;
 let filter = 0;
 let sortKey = "";
 let order = 1;
-const lineHeaders = [["생산 라인", 15, "id"], ["공정", 12], ["LOT 통과율 (24시간)", 23, "passRate"], ["최근 대표 검사값", 28], ["알람", 10, "alarms"], ["상태", 12]];
+const lineHeaders = [["생산 라인", 15, "id"], ["공정", 12], ["판정 통과율 (24시간)", 23, "passRate"], ["최근 대표 검사값", 28], ["알람", 10, "alarms"], ["상태", 12]];
 const eventHeaders = [["발생 시각", 19], ["공정 · 설비", 23], ["항목", 17], ["측정값", 12], ["등급", 12], ["종료 시각", 17]];
 const eventTime = d => `${date(d).slice(5)} ${time(d)}`;
 
@@ -575,8 +588,10 @@ function showDetail(title, html) {
   $("dialog").showModal();
 }
 $("#criteria").onclick = () => showDetail("상태 판정 기준", page ? page.criteria() : `
-  <p class="detail-note">LOT 통과율은 최근 24시간 동안 판정이 끝난 LOT 중 통과한 비율입니다.
-  판정 대기 및 미투입 LOT는 집계에서 제외합니다. 검사 상태와 알람은 각 공정에서 저장한 판정을 표시합니다.</p>`);
+  <p class="detail-note">LOT 완주율은 최근 24시간 동안 완주하거나 중지된 LOT 중 마지막 공정까지 통과한 비율입니다.
+  LOT 한 개를 한 번만 세며 진행 중인 LOT는 제외합니다. 마지막 공정은 금속 배선의 마지막 층이고, 배선 층이 없는 이전 LOT는 CMP입니다.</p>
+  <p class="detail-note">공정 판정 통과율은 같은 기간의 공정별 판정 중 통과한 비율입니다. LOT 한 개가 공정마다 한 건씩 집계됩니다.
+  판정 대기 및 미투입 공정은 집계에서 제외합니다. 검사 상태와 알람은 각 공정에서 저장한 판정을 표시합니다.</p>`);
 $("#close").onclick = () => $("dialog").close();
 $("tbody").onclick = e => {
   const row = e.target.closest("[data-id]");
@@ -631,7 +646,7 @@ $("#download").onclick = () => {
     data = [eventHeaders.map(h => h[0]), ...rows.map(e =>
       [date(e.at) + " " + time(e.at), processNames[e.process] + " · " + e.equipment, e.label, e.value, names[e.level], e.end ? date(e.end) + " " + time(e.end) : "진행 중"])];
   } else {
-    data = [["갱신 시각", "생산 라인", "공정", "LOT 통과율(%)", "통과 LOT", "판정 완료 LOT", "검사 항목", "검사값", "단위", "측정 시각", "LOT", "알람(건)", "상태"], ...rows.map(line =>
+    data = [["갱신 시각", "생산 라인", "공정", "판정 통과율(%)", "통과 LOT", "판정 완료 LOT", "검사 항목", "검사값", "단위", "측정 시각", "LOT", "알람(건)", "상태"], ...rows.map(line =>
       [date(latest().at) + " " + time(latest().at), lineName(line.id), line.process.name, line.passRate?.toFixed(1),
         line.passed, line.decided, alarmNames[line.inspection?.metric] || line.process.inspection, line.inspection?.value, line.inspection?.unit,
         line.inspection?.measured_at, line.lot, line.alarms, names[line.level]])];
