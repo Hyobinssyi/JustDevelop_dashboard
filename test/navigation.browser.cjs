@@ -130,6 +130,44 @@ test("종합 차트의 지표, 구간, 이동평균, 확대와 CSV 내보내기"
   assert.equal(await p.textContent("#passRate"), "—");
 });
 
+test("LOT 완주율은 끝난 LOT를 한 번만 세고 공정 판정 통과율과 구분한다", async t => {
+  const p = await openPage(t);
+  const snapshot = overview();
+  const job = (lot_id, process, status, layer_no = null) => ({lot_id, process, status, layer_no,
+    total_layers:layer_no, inspection:null, decided_at:"2026-12-23T08:01:30Z"});
+  snapshot.items[0].lots = [
+    job("NEW", "wafer", "passed"), job("NEW", "cmp", "passed", 3), job("NEW", "metal", "passed", 3),
+    job("OLD", "wafer", "passed"), job("OLD", "cmp", "passed"),
+    job("STOP", "wafer", "passed"), job("STOP", "oxidation", "stopped"),
+    job("LAST", "cmp", "passed", 3), job("LAST", "metal", "stopped", 3),
+    job("RUN", "wafer", "passed"), job("RUN", "cmp", "passed", 3)
+  ];
+  await p.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (!url.pathname.startsWith("/api/")) return route.fulfill({path:path.join("dist", url.pathname)});
+    return route.fulfill({json:url.searchParams.get("view") === "overview" ? snapshot : {source:"supabase", items:[]}});
+  });
+  await p.goto("https://dashboard.test/index.html");
+  await p.waitForSelector("#completionRate");
+  assert.equal(await p.textContent("#completionRate"), "50.0");
+  assert.match(await p.textContent("#completionRate-change"), /완주 2 \/ 4 LOT/);
+  assert.equal(await p.textContent("#passRate"), "81.8");
+  assert.match(await p.textContent("#passRate-change"), /통과 9 \/ 11건/);
+  assert.equal(await p.inputValue(".trend-select select"), "completionRate");
+  assert.doesNotMatch(await p.innerText("main"), /LOT 통과율|판정 완료 LOT/);
+  for (const width of [1280, 1000, 390, 320]) {
+    await p.setViewportSize({width, height:900});
+    assert.ok(await p.evaluate(() => document.body.scrollWidth <= innerWidth &&
+      [...document.querySelectorAll(".summary .card :is(h2, .comparison)")].every(el => el.scrollWidth <= el.clientWidth + 1)), "cards " + width);
+  }
+  // 진행 중인 LOT만 있으면 0%가 아니라 판정 대기다.
+  snapshot.items[0].lots = [job("RUN", "wafer", "passed"), job("RUN", "cmp", "passed", 3)];
+  await p.click("#refresh");
+  await p.waitForFunction(() => document.querySelector("#completionRate").textContent === "—");
+  assert.match(await p.textContent("#completionRate-change"), /판정 대기/);
+  assert.equal(await p.textContent("#passRate"), "100.0");
+});
+
 test("웨이퍼 맵에서 고른 위치와 검사 ID를 유지하고 산화 배치별 측정값을 조회한다", async t => {
   const p = await openPage(t);
   await p.clock.setFixedTime(new Date("2026-12-23T09:45:00Z"));
