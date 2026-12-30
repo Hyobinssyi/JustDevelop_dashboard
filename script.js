@@ -76,18 +76,9 @@ const overviewColumns = [
 const pages = new Map([["#wafer", waferPage], ["#oxidation", oxidationPage]]);
 // 측정값 표 대신 화면 전체를 직접 그리는 메뉴.
 const customPages = new Map([
-  ["#manage", managePage], ["#metal", flowPage], ["#flow", flowPage],
-  ["#implant", patternPage], ["#photo", patternPage], ["#etch", patternPage]
+  ["#manage", managePage], ["#flow", flowPage],
+  ...Object.keys(PatternData.specs).map(key => ["#" + key, patternPage])
 ]);
-// 공정별 추가 탭은 앞 공정 바로 뒤에 등록한다.
-for (const [key, spec] of Object.entries(PatternData.specs)) {
-  if (!spec.tab) continue;
-  const tab = document.createElement("a");
-  tab.href = "#" + key;
-  tab.innerHTML = `<b>${spec.tab}</b>${spec.name}`;
-  $(`.process-tabs a[href="#${spec.before.at(-1)}"]`).after(tab);
-  customPages.set(tab.hash, patternPage);
-}
 let page;
 let custom;
 const exampleHistory = new Map();
@@ -532,7 +523,7 @@ function switchView() {
   if ($("dialog").open) $("dialog").close();
   const route = page || custom || historyView ? hash : "#overview";
   const pattern = custom === patternPage;
-  const monitoring = Boolean(page || pattern || route === "#metal");
+  const monitoring = Boolean(page || pattern);
   if ($("main").dataset.view !== route.slice(1)) window.scrollTo(0, 0);
   $("main").dataset.view = route.slice(1);
   $("main").classList.toggle("monitoring", monitoring);
@@ -542,8 +533,8 @@ function switchView() {
     if (link.hash === route && link.id !== "monitor") link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
-  const title = pattern ? (hash === "#photo" ? "포토" : "식각") :
-    route === "#metal" ? "금속 배선" : (page || custom)?.title || (historyView ? "알람 이력" : "종합 현황");
+  const title = pattern ? PatternData.specs[route.slice(1)].name :
+    (page || custom)?.title || (historyView ? "알람 이력" : "종합 현황");
   document.title = `${title} · FabScope`;
   $("h1").textContent = title;
   $("#criteria").hidden = Boolean(page && !page.criteria);

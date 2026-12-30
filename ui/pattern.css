@@ -1,4 +1,4 @@
-/* 포토·식각·증착은 같은 LOT·작업 단위로 검사하고 단면을 비교한다. */
+/* 공정별 검사와 단면 비교 */
 .pattern-notice, .pattern-empty {
   padding: 18px; margin: 12px 0; text-align: center; color: var(--muted);
   background: var(--panel); border-radius: 12px; font-size: 14px;
@@ -71,14 +71,45 @@
 .signal-rules li + li { margin-top: 6px; }
 main:has(.pattern-data.is-demo) .actions,
 main:has(.pattern-data.is-demo) #process-controls::after { display: none; }
-main[data-view=deposition] .pattern-notice[data-state=preview] {
+main:is([data-view=deposition],[data-view=metal]) .pattern-notice[data-state=preview] {
   display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
   color: #decfff; background: #211b36; padding: 10px 14px;
 }
 main[data-view=deposition] .pattern-side { background: radial-gradient(ellipse at 50% 35%, #352533, transparent 65%), var(--panel); }
 main[data-view=deposition] .pattern-log .filters button { padding-inline: 10px; }
 main[data-view=deposition] .pattern-log .filters [data-state=signal][aria-pressed=true] { padding-block: 5px; }
+
+/* 금속 배선은 한 층의 세 검사값을 단면 아래에 함께 표시한다. */
+main[data-view=metal] .pattern-side { background: radial-gradient(ellipse at 48% 30%, #342334, transparent 68%), var(--panel); }
+main[data-view=metal] .pattern-section { min-height: 150px; }
+main[data-view=metal] .pattern-picker { margin-top: 9px; }
+main[data-view=metal] .pattern-picker span,
+main[data-view=metal] .pattern-log td:nth-child(2) button { text-wrap: balance; word-break: keep-all; }
+main[data-view=metal] .process-stats { word-break: keep-all; }
+.metal-checks li { text-wrap: pretty; }
+.metal-readings { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 7px; }
+.metal-readings button {
+  background: #11111d; border: 1px solid var(--line); border-radius: 9px; padding: 6px 4px;
+  color: var(--muted); font-size: 12px; gap: 2px; flex-direction: column;
+}
+.metal-readings strong { color: var(--status, var(--ink)); font-size: 15px; font-weight: 600; }
+.metal-readings button:is(:hover,[aria-pressed=true]) {
+  border-color: color-mix(in srgb,var(--diagram-color) 55%,#151520);
+  color: var(--diagram-color); background: #362729;
+}
+.metal-checks {
+  margin: 0 0 16px; border: 1px solid #734057; border-radius: 14px; padding: 15px 19px;
+  background: linear-gradient(120deg,#301e2c,var(--panel) 65%); color: #e9dfeb;
+  font-size: 14px; line-height: 1.55; word-break: keep-all;
+}
+.metal-checks b { color: #ff9aac; font-size: 15px; }
+.metal-checks > span { color: #c6bfd4; margin-left: 10px; font-size: 13px; }
+.metal-checks ol { display: grid; grid-template-columns: repeat(5,1fr); margin-top: 12px; gap: 12px; list-style: none; padding: 0; }
+.metal-checks li { padding-left: 12px; border-left: 2px solid #734057; font-size: 13px; }
+.metal-checks button { margin-left: 6px; }
 @media (max-width: 950px) {
+  .metal-checks ol { grid-template-columns: 1fr; gap: 7px; }
+  .metal-checks > span { display: block; margin: 4px 0; }
   main[data-view=deposition] .pattern-log .panel-head { flex-wrap: wrap; }
   main[data-view=deposition] .pattern-log .pattern-csv { margin-left: auto; }
   main[data-view=deposition] .pattern-log .filters { order: 3; width: 100%; }
@@ -95,7 +126,14 @@ main[data-view=deposition] .pattern-log .filters [data-state=signal][aria-presse
 }
 @media (max-width: 900px) {
   .pattern-section { height: clamp(205px, 54vw, 308px); flex: none; }
+  main[data-view=metal] .pattern-section { height: clamp(150px, 42vw, 255px); }
+  .metal-readings { width: 100%; max-width: 480px; margin-inline: auto; }
   .pattern-picker, .pattern-side .process-steps { width: 100%; max-width: 480px; margin-inline: auto; }
+}
+@media (min-width: 721px) and (max-width: 950px) {
+  main[data-view=metal] .pattern-log table { min-width: 0; }
+  main[data-view=metal] .pattern-log :is(th,td) { padding-inline: 6px; font-size: 12px; }
+  main[data-view=metal] .pattern-log :is(th,td):last-child { display: none; }
 }
 @media (max-width: 720px) {
   .pattern-log .pattern-csv { margin-left: auto; }
@@ -125,6 +163,8 @@ main[data-view=deposition] .pattern-log .filters [data-state=signal][aria-presse
   .pattern-log .badge { padding-inline: 6px; white-space: nowrap; font-size: 11px; }
 }
 @media (max-width: 540px) {
+  .metal-checks { padding: 12px; }
+  .metal-readings strong { font-size: 14px; }
   .signal-actions button { font-size: 12px; gap: 3px; }
   .signal-actions button.btn { height: 30px; padding-inline: 8px; }
   main[data-view=deposition] .pattern-log .filters button { font-size: clamp(11px,3.1vw,13px); }
